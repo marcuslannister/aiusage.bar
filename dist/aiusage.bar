@@ -1,0 +1,2831 @@
+<bar protocol-version="0" min-app-version="0.4.0" id="aiusage" title="AI Usage" version="0.2.0" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22%238b5cf6%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22%238b5cf6%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22%238b5cf6%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22%238b5cf6%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="glass" open-mode="flyout" widget="true" notch="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
+  <locale lang="zh-Hans" title="AI 用量" description="一屏查看 Claude、Codex、Gemini、Grok 及自定义 AI 中转站（sub2api、new-api/one-api、OpenRouter）的额度与余额。" />
+  <permissions>
+    <network origin="https://api.anthropic.com" />
+    <network origin="https://platform.claude.com" />
+    <network origin="https://chatgpt.com" />
+    <network origin="https://auth.openai.com" />
+    <network origin="https://cloudcode-pa.googleapis.com" />
+    <network origin="https://cli-chat-proxy.grok.com" />
+    <network origin="https://openrouter.ai" />
+    <file path="{{ inputs.claudeCredentials }}" />
+    <file path="{{ inputs.codexAuth }}" />
+    <file path="~/.gemini/oauth_creds.json" />
+    <file path="~/.grok/auth.json" />
+    <credential service="Claude Code-credentials" account="{{ user.name }}" />
+    <credential service="Claude Code-credentials" account="claude-code-user" />
+  </permissions>
+  <inputs>
+    <input name="lang" type="select" label="Language" default="auto">
+      <locale lang="zh-Hans" label="语言" />
+      <option value="auto" label="Follow Metrix.Bar"><locale lang="zh-Hans" label="跟随 Metrix.Bar" /></option>
+      <option value="en" label="English" />
+      <option value="zh" label="简体中文" />
+    </input>
+    <input name="claudeCredentials" type="file" label="Claude Credentials File" default="~/.claude/.credentials.json" help="OAuth credentials from Claude Code. On macOS, Metrix.Bar can also read Claude Code's Keychain item automatically.">
+      <locale lang="zh-Hans" label="Claude 凭据文件" help="Claude Code 的 OAuth 凭据文件。在 macOS 上，Metrix.Bar 也会自动读取 Claude Code 的钥匙串项目。" />
+    </input>
+    <input name="claude" type="secret" label="Claude Credentials Override" placeholder="access token or credentials JSON" help="Optional manual override stored in the system credential store. Takes priority over the file and Keychain.">
+      <locale lang="zh-Hans" label="Claude 凭据（手动覆盖）" placeholder="access token 或 credentials JSON" help="可选，粘贴 Claude access token 或 credentials JSON；仅保存在系统钥匙串，优先于文件和钥匙串自动读取。" />
+    </input>
+    <input name="codexAuth" type="file" label="Codex Auth File" default="~/.codex/auth.json" help="Login state from the Codex CLI (~/.codex/auth.json). Run codex login first.">
+      <locale lang="zh-Hans" label="Codex 认证文件" help="Codex CLI 的登录状态（~/.codex/auth.json），先运行 codex login 登录。" />
+    </input>
+    <input name="relayTokens" type="secret" label="Relay API Keys (managed)" help="Managed automatically when adding or editing custom relay providers in the panel.">
+      <locale lang="zh-Hans" label="中转站密钥（自动管理）" help="在面板中添加或编辑自定义中转站时自动保存在系统钥匙串中，无需手动填写。" />
+    </input>
+    <input name="threshold" type="integer" label="Reminder at %" default="90" help="Notify once per reset cycle when a window reaches this percentage; 0 turns it off.">
+      <locale lang="zh-Hans" label="提醒阈值 %" help="任一窗口用量达到该百分比时提醒，每个重置周期一次，0 为关闭。" />
+    </input>
+    <input name="notchActivity" type="bool" label="Warn in the notch before a limit runs out" default="true" help="Briefly bring AI Usage forward in the notch when current pace would exhaust a limit before reset or reach the reminder threshold.">
+      <locale lang="zh-Hans" label="额度紧张时在刘海中短暂提醒" help="按当前速度会在重置前用完额度或达到提醒阈值时，在刘海中短暂优先显示 AI 用量。" />
+    </input>
+  </inputs>
+  <docs><![CDATA[AI Usage
+
+Monitor subscription quotas for Claude Code, Codex, Gemini, and Grok alongside custom AI relay balances and quotas in one compact panel, menu bar item, notch, and desktop widget.
+
+Built-in providers:
+- Claude: reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
+- Codex: reads ~/.codex/auth.json (configurable); refreshes expired tokens automatically and tracks primary, weekly, code review, additional limits, and credits.
+- Gemini: reads ~/.gemini/oauth_creds.json after signing in with gemini.
+- Grok: reads ~/.grok/auth.json after signing in with grok.
+
+Custom relays:
+- Click + in the panel to add your own sub2api, new-api / one-api, OpenRouter, or generic relay endpoints.
+- Network permissions are requested per origin on demand and revoked automatically when a relay is removed.
+- Relay API keys are saved in the system credential store, never in plain localStorage.]]>
+    <locale lang="zh-Hans"><![CDATA[AI 用量 · 订阅配额与中转站余额
+
+在一个紧凑的面板、菜单栏、刘海屏与桌面小组件中统一查看 Claude Code、Codex、Gemini、Grok 的订阅配额，以及自定义 AI 中转站的额度与余额。
+
+内置服务：
+- Claude：在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，也支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
+- Codex：读取 ~/.codex/auth.json（可自定义路径），过期自动刷新，支持主限额、周限额、代码审查、附加限额与积分余额。
+- Gemini：读取 ~/.gemini/oauth_creds.json，需先运行 gemini 登录。
+- Grok：读取 ~/.grok/auth.json，需先运行 grok 登录。
+
+自定义中转站：
+- 点击面板右上角「＋」即可添加自己的 sub2api、new-api / one-api、OpenRouter 或通用中转站。
+- 新增站点时按需弹窗申请对应域名的网络权限，删除站点时自动回收不再使用的域名权限。
+- 中转站 API Key 自动保存在系统钥匙串中，不以明文存入本地存储。]]></locale>
+  </docs>
+  <script apis="app intl shell localStorage notification match-media auth"><![CDATA[// src/shared/lang.ts
+var appLanguage = "en";
+async function initLanguage() {
+	if (await $metrix.caniuse?.("app.locale")) {
+		const locale = await $metrix.system("app.locale");
+		appLanguage = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale) ? "zh" : "en";
+	}
+}
+function langOf(env) {
+	const language = env.inputs.lang;
+	return language === "zh" || language === "en" ? language : appLanguage;
+}
+function t(lang, zh, en) {
+	return lang === "zh" ? zh : en;
+}
+// src/shared/icons.ts
+var ICON_NAMES = {
+	refresh: "ri:refresh-line",
+	next: "ri:skip-forward-fill",
+	plus: "ri:add-line",
+	clock: "ri:time-line",
+	circle: "ri:circle-fill",
+	signal: "ri:signal-tower-line",
+	speed: "ri:speed-up-line",
+	image: "ri:image-line",
+	chat: "ri:chat-3-line",
+	user: "ri:user-3-line",
+	text: "ri:file-text-line",
+	file: "ri:file-line",
+	share: "ri:share-line",
+	network: "ri:arrow-up-down-line",
+	timer: "ri:timer-line",
+	clipboard: "ri:clipboard-line",
+	history: "ri:history-line",
+	key: "ri:key-2-line",
+	close: "ri:close-line",
+	more: "ri:more-line",
+	bars: "ri:bar-chart-line",
+	back: "ri:arrow-left-s-line",
+	edit: "ri:edit-line",
+	trash: "ri:delete-bin-line",
+	server: "ri:server-line",
+	route: "ri:route-line",
+	links: "ri:links-line",
+	globe: "ri:global-line",
+	coins: "ri:coins-line",
+	external: "ri:arrow-right-up-line"
+};
+var SVG_BODIES = { speed: "<path fill=\"currentColor\" d=\"M20 13c0 2.21-.895 4.21-2.343 5.657l1.414 1.414A9.97 9.97 0 0 0 22 13c0-5.523-4.477-10-10-10S2 7.477 2 13a9.97 9.97 0 0 0 2.929 7.071l1.414-1.414A8 8 0 1 1 20 13m-4.707-4.707l-4.5 4.5l1.414 1.414l4.5-4.5z\"/>" };
+// src/shared/format.ts
+function clock(ts) {
+	return new Date(ts).toLocaleTimeString("zh-CN", {
+		hour: "2-digit",
+		minute: "2-digit",
+		hour12: false
+	});
+}
+function ago(ts, lang) {
+	if (!ts) return t(lang, "从未", "never");
+	const seconds = Math.round((ts - Date.now()) / 1e3);
+	const abs = Math.abs(seconds);
+	const later = seconds > 0;
+	if (abs < 45) return t(lang, "刚刚", "just now");
+	const [value, zh, en] = abs < 3600 ? [
+		Math.round(abs / 60),
+		"分钟",
+		"min"
+	] : abs < 86400 ? [
+		Math.round(abs / 3600),
+		"小时",
+		"hr"
+	] : [
+		Math.round(abs / 86400),
+		"天",
+		"days"
+	];
+	return lang === "zh" ? `${value} ${zh}${later ? "后" : "前"}` : `${value} ${en} ${later ? "from now" : "ago"}`;
+}
+var MONTHS = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec"
+];
+function when(ts, lang) {
+	const date = new Date(ts);
+	const hm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+	if (date.toDateString() === (/* @__PURE__ */ new Date()).toDateString()) return hm;
+	return t(lang, `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`, `${MONTHS[date.getMonth()]} ${date.getDate()}, ${hm}`);
+}
+// src/shared/http.ts
+async function fetchWithTimeout(url, init = {}, timeoutMs = 12e3) {
+	init.signal?.throwIfAborted();
+	const controller = new AbortController();
+	const abort = () => controller.abort(init.signal?.reason);
+	init.signal?.addEventListener("abort", abort, { once: true });
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
+	try {
+		const response = await fetch(url, {
+			...init,
+			signal: controller.signal
+		});
+		const body = await response.arrayBuffer();
+		return new Response(body.byteLength ? body : null, {
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers
+		});
+	} finally {
+		clearTimeout(timer);
+		init.signal?.removeEventListener("abort", abort);
+	}
+}
+// src/shared/storage.ts
+function readJSON(key, fallback) {
+	try {
+		const raw = localStorage.getItem(key);
+		return raw ? JSON.parse(raw) ?? fallback : fallback;
+	} catch {
+		return fallback;
+	}
+}
+function writeJSON(key, value) {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch {}
+}
+// src/shared/kit.ts
+function h(type, props, ...children) {
+	return {
+		type,
+		props: props ?? {},
+		children: children.flat().filter((child) => child !== null && child !== void 0 && child !== false)
+	};
+}
+function T(text, props = {}) {
+	return h("Text", {
+		text,
+		...props
+	});
+}
+var SVG_OPEN = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\">";
+function iconSvg(name) {
+	return SVG_OPEN + SVG_BODIES[name] + "</svg>";
+}
+function Icon(name, size = 14, color) {
+	return h("Icon", {
+		name: ICON_NAMES[name],
+		width: size,
+		height: size,
+		...color ? { textColor: color } : {}
+	});
+}
+var TONE_TEXT = {
+	success: "text-success",
+	warning: "text-warning",
+	danger: "text-danger",
+	accent: "text-accent",
+	muted: "text-textMuted"
+};
+var TONE_TOKEN = {
+	success: "success",
+	warning: "warning",
+	danger: "danger",
+	accent: "accent",
+	muted: "textMuted"
+};
+function toneToken(tone) {
+	return TONE_TOKEN[tone];
+}
+function toneText(tone) {
+	return TONE_TEXT[tone];
+}
+function glass(interactive = false, style = "regular") {
+	return {
+		type: "glass",
+		style,
+		tint: "surface",
+		interactive
+	};
+}
+function iconButton(name, onClick, options = {}) {
+	const size = Math.max(28, options.size ?? 28);
+	return h("ButtonBase", {
+		...options.key ? { key: options.key } : {},
+		width: size,
+		height: size,
+		center: true,
+		...options.strong ? { material: glass(true, "clear") } : {},
+		label: options.tooltip ?? name,
+		disabled: options.disabled ?? false,
+		tooltip: options.tooltip,
+		tw: `${options.strong ? "rounded-xl" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${options.disabled ? "opacity-30" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+		...options.disabled ? {} : { onClick }
+	}, Icon(name, options.strong ? Math.min(18, Math.round(size * .54)) : Math.min(16, Math.round(size * .5)), options.strong ? void 0 : "textMuted"));
+}
+var darkQuery;
+function prefersDark() {
+	if (darkQuery === void 0) {
+		const media = globalThis.matchMedia;
+		darkQuery = media ? media("(prefers-color-scheme: dark)") : null;
+		darkQuery?.addEventListener?.("change", () => $metrix.invalidate());
+	}
+	return darkQuery?.matches ?? true;
+}
+function panel(width, height, look, children, extraProps = {}) {
+	const root = {
+		preferredWidth: width,
+		preferredHeight: height,
+		safeArea: true,
+		material: glass(false, "clear"),
+		tw: "size-full min-w-0 min-h-0 text-text",
+		...extraProps
+	};
+	if (!look) return h("Column", root, ...children);
+	return h("Column", root, h("Themed", {
+		theme: prefersDark() ? look.dark : look.light,
+		tw: "size-full min-w-0 min-h-0"
+	}, ...children));
+}
+function topbar(title, status, actions = [], leading = []) {
+	return h("Row", { tw: "items-center gap-2 px-4 pt-3 pb-2 shrink-0" }, ...leading, h("Column", { tw: "flex-1 min-w-0 gap-0.5" }, T(title, { tw: "text-[15px] font-semibold leading-tight truncate" }), T(status.text, {
+		tw: `text-[12px] truncate ${toneText(status.tone ?? "muted")}`,
+		...status.tooltip ? { tooltip: status.tooltip } : {}
+	})), ...actions);
+}
+function divider(inset = 16) {
+	return h("Column", {
+		tw: "h-px bg-border shrink-0",
+		margin: [0, inset]
+	});
+}
+function section(title, trailing) {
+	return h("Row", { tw: "items-center px-4 pt-3 pb-1 shrink-0" }, T(title, { tw: "flex-1 text-[11px] font-medium text-textMuted" }), trailing ?? null);
+}
+function usageBar(used, tone, elapsed = null) {
+	return h("Box", {
+		height: 6,
+		fillWidth: true
+	}, h("Box", {
+		absolute: true,
+		top: 0,
+		left: 0,
+		height: 6,
+		radius: 3,
+		widthPercent: 100,
+		background: "textMuted",
+		opacity: .2
+	}), h("Box", {
+		absolute: true,
+		top: 0,
+		left: 0,
+		height: 6,
+		radius: 3,
+		widthPercent: Math.max(1.5, Math.min(100, used)),
+		background: toneToken(tone)
+	}), elapsed === null ? null : h("Box", {
+		absolute: true,
+		top: -2,
+		height: 10,
+		width: 2,
+		radius: 1,
+		leftPercent: Math.max(0, Math.min(99, elapsed)),
+		background: "text",
+		opacity: .45
+	}));
+}
+function errorText(error) {
+	if (error instanceof Error) return error.message;
+	return String(error);
+}
+function freshness(updatedAt, interval, lang) {
+	const stale = updatedAt > 0 && Date.now() - updatedAt > interval * 2;
+	return {
+		stale,
+		text: updatedAt ? `${stale ? t(lang, "数据已过期 · ", "Stale · ") : ""}${ago(updatedAt, lang)}` : t(lang, "尚未更新", "Not updated yet"),
+		tooltip: updatedAt ? new Date(updatedAt).toLocaleString() : "",
+		time: updatedAt ? clock(updatedAt) : "—"
+	};
+}
+// src/types.ts
+var HOUR = 36e5;
+var DAY = 24 * HOUR;
+// src/relay.ts
+var OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai";
+var RELAYS_STORAGE_KEY = "aiusage:relays:v1";
+var RELAY_TOKENS_SECRET = "relayTokens";
+var NEWAPI_QUOTA_PER_USD = 5e5;
+var MAX_SECRET_BYTES = 2560;
+var STATIC_NETWORK_ORIGINS = /* @__PURE__ */ new Set([
+	"https://api.anthropic.com",
+	"https://platform.claude.com",
+	"https://chatgpt.com",
+	"https://auth.openai.com",
+	"https://cloudcode-pa.googleapis.com",
+	"https://cli-chat-proxy.grok.com",
+	"https://openrouter.ai"
+]);
+var RELAY_META = {
+	sub2api: {
+		type: "sub2api",
+		label: "sub2api",
+		zhLabel: "sub2api",
+		defaultPath: "/v1/usage"
+	},
+	newapi: {
+		type: "newapi",
+		label: "New API",
+		zhLabel: "new-api / one-api",
+		defaultPath: "/api/user/self"
+	},
+	openrouter: {
+		type: "openrouter",
+		label: "OpenRouter",
+		zhLabel: "OpenRouter",
+		defaultPath: "/api/v1/key",
+		defaultBaseUrl: OPENROUTER_DEFAULT_BASE_URL
+	},
+	generic: {
+		type: "generic",
+		label: "Generic",
+		zhLabel: "通用",
+		defaultPath: "/v1/usage"
+	}
+};
+var RELAY_TYPES = [
+	"sub2api",
+	"newapi",
+	"openrouter",
+	"generic"
+];
+function asNumber$1(value) {
+	if (value === null || value === void 0 || value === "") return void 0;
+	const n = typeof value === "string" ? Number(value) : value;
+	return typeof n === "number" && Number.isFinite(n) ? n : void 0;
+}
+function asTime$1(value) {
+	if (typeof value === "number" && Number.isFinite(value) && value > 0) return value < 1e10 ? value * 1e3 : value;
+	if (typeof value !== "string" || !value.trim()) return void 0;
+	const n = Number(value);
+	if (Number.isFinite(n) && n > 0) return n < 1e10 ? n * 1e3 : n;
+	const parsed = Date.parse(value);
+	return Number.isFinite(parsed) ? parsed : void 0;
+}
+function readText$1(value) {
+	return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function clampPct$1(value) {
+	return Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
+}
+function pctOf(used, limit) {
+	if (limit === void 0 || limit <= 0) return void 0;
+	return clampPct$1((used ?? 0) / limit * 100);
+}
+function currencySymbol(unit) {
+	switch (unit.trim().toUpperCase()) {
+		case "USD":
+		case "$": return "$";
+		case "CNY":
+		case "RMB":
+		case "CN¥":
+		case "¥": return "¥";
+		case "EUR":
+		case "€": return "€";
+		case "GBP":
+		case "£": return "£";
+		default: return null;
+	}
+}
+function formatAmount(value, unit = "USD") {
+	const formatted = value.toFixed(2);
+	const symbol = currencySymbol(unit);
+	return symbol ? `${symbol}${formatted}` : `${formatted} ${unit.trim() || "USD"}`;
+}
+function formatDateShort(ts) {
+	const d = new Date(ts);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function parseWindowSpan(raw) {
+	const s = raw.trim().toLowerCase();
+	if (s === "daily" || s === "day") return DAY;
+	if (s === "weekly" || s === "week") return 7 * DAY;
+	if (s === "monthly" || s === "month") return 30 * DAY;
+	const match = /^(\d+(?:\.\d+)?)\s*(m|min|h|hr|d|w)$/.exec(s);
+	if (!match) return void 0;
+	const amount = Number(match[1]);
+	if (!Number.isFinite(amount) || amount <= 0) return void 0;
+	switch (match[2]) {
+		case "m":
+		case "min": return amount * 6e4;
+		case "h":
+		case "hr": return amount * HOUR;
+		case "d": return amount * DAY;
+		case "w": return amount * 7 * DAY;
+		default: return;
+	}
+}
+function normalizeRelayUrl(raw, type) {
+	const trimmed = raw.trim();
+	const candidate = !trimmed && type === "openrouter" ? OPENROUTER_DEFAULT_BASE_URL : trimmed;
+	if (!candidate) return null;
+	let parsed;
+	try {
+		parsed = new URL(candidate);
+	} catch {
+		return null;
+	}
+	if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+	if (!parsed.hostname || parsed.username || parsed.password) return null;
+	const pathname = parsed.pathname.replace(/\/+$/, "");
+	return {
+		baseUrl: `${parsed.origin}${pathname}`,
+		origin: parsed.origin,
+		hostname: parsed.hostname,
+		isHttp: parsed.protocol === "http:"
+	};
+}
+function normalizeRelayPath(raw, type) {
+	const value = raw.trim() || RELAY_META[type].defaultPath;
+	return value.startsWith("/") ? value : `/${value}`;
+}
+function isStaticRelayOrigin(baseUrl) {
+	try {
+		return STATIC_NETWORK_ORIGINS.has(new URL(baseUrl).origin);
+	} catch {
+		return false;
+	}
+}
+function permissionSpecForRelay(parsed) {
+	return { network: [{
+		origin: parsed.origin,
+		fromURL: true,
+		...parsed.isHttp ? { allowHTTP: true } : {}
+	}] };
+}
+function relayProviderId(id) {
+	return `relay:${id}`;
+}
+function relayDisplayName(relay) {
+	if (relay.name.trim()) return relay.name.trim();
+	if (relay.type === "openrouter") return "OpenRouter";
+	try {
+		return new URL(relay.baseUrl).hostname;
+	} catch {
+		return relay.baseUrl || RELAY_META[relay.type].label;
+	}
+}
+function newRelayId() {
+	return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+function loadRelayConfigs() {
+	const raw = readJSON(RELAYS_STORAGE_KEY, []);
+	if (!Array.isArray(raw)) return [];
+	const out = [];
+	for (const item of raw) {
+		if (!item || typeof item !== "object") continue;
+		const rec = item;
+		const type = rec.type;
+		if (type !== "sub2api" && type !== "newapi" && type !== "openrouter" && type !== "generic") continue;
+		const id = readText$1(rec.id);
+		const parsed = normalizeRelayUrl(readText$1(rec.baseUrl) ?? "", type);
+		if (!id || !parsed) continue;
+		out.push({
+			id,
+			type,
+			name: readText$1(rec.name) ?? "",
+			baseUrl: parsed.baseUrl,
+			path: normalizeRelayPath(readText$1(rec.path) ?? "", type),
+			userId: readText$1(rec.userId) ?? ""
+		});
+	}
+	return out;
+}
+function saveRelayConfigs(relays) {
+	writeJSON(RELAYS_STORAGE_KEY, relays);
+}
+function readRelayTokens() {
+	try {
+		const raw = $metrix.secret(RELAY_TOKENS_SECRET);
+		if (!raw || !raw.trim()) return {};
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		const map = {};
+		for (const [k, v] of Object.entries(parsed)) if (typeof v === "string" && v.trim()) map[k] = v.trim();
+		return map;
+	} catch {
+		return {};
+	}
+}
+async function writeRelayTokens(tokens) {
+	const clean = {};
+	for (const [k, v] of Object.entries(tokens)) {
+		const trimmed = v.trim();
+		if (trimmed) clean[k] = trimmed;
+	}
+	if (Object.keys(clean).length === 0) {
+		if (typeof $metrix.deleteSecret === "function") await $metrix.deleteSecret(RELAY_TOKENS_SECRET);
+		return;
+	}
+	const encoded = JSON.stringify(clean);
+	if (new TextEncoder().encode(encoded).byteLength > MAX_SECRET_BYTES) throw new Error("中转站密钥总大小超出系统钥匙串上限（2560 字节）");
+	if (typeof $metrix.setSecret !== "function") throw new Error("当前 Metrix.Bar 版本不支持保存密钥");
+	await $metrix.setSecret(RELAY_TOKENS_SECRET, encoded);
+}
+async function queryJson(baseUrl, path, headers, timeoutMs = 12e3) {
+	const response = await fetchWithTimeout(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`, {
+		method: "GET",
+		headers
+	}, timeoutMs);
+	const text = await response.text().catch(() => "");
+	let json = null;
+	try {
+		const parsed = text ? JSON.parse(text) : null;
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) json = parsed;
+	} catch {}
+	if (!response.ok) {
+		const errObj = json?.error;
+		const message = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json?.message) ?? readText$1(json?.detail);
+		throw new Error(message ? `HTTP ${response.status}：${message}` : `HTTP ${response.status}`);
+	}
+	if (!json) throw new Error("接口未返回有效 JSON，请检查地址与路径");
+	return json;
+}
+function parseSub2Api(relay, json) {
+	if (json.error || json.isValid === false) {
+		const errObj = json.error;
+		const msg = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json.message) ?? "API Key 无效或查询失败";
+		throw new Error(msg);
+	}
+	const unit = readText$1(json.unit) ?? "USD";
+	const windows = [];
+	const extras = [];
+	let plan = readText$1(json.planName);
+	if (json.subscription && typeof json.subscription === "object") {
+		const sub = json.subscription;
+		const weeklyStart = asTime$1(sub.weekly_window_start);
+		const addSubWindow = (key, span, usedVal, limitVal, resetsAt) => {
+			const limit = asNumber$1(limitVal);
+			const used = asNumber$1(usedVal) ?? 0;
+			const pct = pctOf(used, limit);
+			if (pct === void 0 || limit === void 0) return;
+			windows.push({
+				key,
+				span,
+				used: pct,
+				resetsAt,
+				detail: `${formatAmount(used, unit)} / ${formatAmount(limit, unit)}`
+			});
+		};
+		addSubWindow("sub-daily", DAY, sub.daily_usage_usd, sub.daily_limit_usd);
+		addSubWindow("sub-weekly", 7 * DAY, sub.weekly_usage_usd, sub.weekly_limit_usd, weeklyStart ? weeklyStart + 7 * DAY : void 0);
+		addSubWindow("sub-monthly", 30 * DAY, sub.monthly_usage_usd, sub.monthly_limit_usd);
+		const remaining = asNumber$1(json.remaining);
+		if (remaining !== void 0 && remaining < 0) extras.push({
+			id: "unlimited",
+			labelZh: "订阅额度",
+			labelEn: "Subscription",
+			value: "∞",
+			summary: true
+		});
+		else if (remaining !== void 0) extras.push({
+			id: "remaining",
+			labelZh: "剩余额度",
+			labelEn: "Remaining",
+			value: formatAmount(remaining, unit),
+			summary: true
+		});
+		else if (!windows.length) extras.push({
+			id: "unlimited",
+			labelZh: "订阅额度",
+			labelEn: "Subscription",
+			value: "∞",
+			summary: true
+		});
+		const expiresAt = asTime$1(sub.expires_at);
+		if (expiresAt) extras.push({
+			id: "expires",
+			labelZh: "有效期至",
+			labelEn: "Expires",
+			value: formatDateShort(expiresAt),
+			tone: "muted"
+		});
+		return buildRelayUsage(relay, {
+			plan: plan ?? "Subscription",
+			windows,
+			extras
+		});
+	}
+	if (json.quota && typeof json.quota === "object") {
+		const q = json.quota;
+		const qUnit = readText$1(q.unit) ?? unit;
+		const limit = asNumber$1(q.limit);
+		const used = asNumber$1(q.used);
+		const remaining = asNumber$1(q.remaining);
+		const pct = pctOf(used, limit);
+		if (pct !== void 0 && limit !== void 0) windows.push({
+			key: "quota",
+			name: "Quota",
+			used: pct,
+			detail: `${formatAmount(used ?? 0, qUnit)} / ${formatAmount(limit, qUnit)}`
+		});
+		if (remaining !== void 0) extras.push({
+			id: "remaining",
+			labelZh: "剩余额度",
+			labelEn: "Remaining",
+			value: formatAmount(remaining, qUnit),
+			summary: true
+		});
+		else if (!windows.length && used !== void 0) extras.push({
+			id: "used",
+			labelZh: "已用额度",
+			labelEn: "Used",
+			value: formatAmount(used, qUnit),
+			summary: true
+		});
+		return buildRelayUsage(relay, {
+			plan: plan ?? "Quota",
+			windows,
+			extras
+		});
+	}
+	if (Array.isArray(json.rate_limits) && json.rate_limits.length > 0) {
+		for (const raw of json.rate_limits) {
+			if (!raw || typeof raw !== "object") continue;
+			const item = raw;
+			const winName = readText$1(item.window) ?? "Limit";
+			const span = parseWindowSpan(winName);
+			const limit = asNumber$1(item.limit);
+			const used = asNumber$1(item.used);
+			const pct = pctOf(used, limit);
+			if (pct !== void 0 && limit !== void 0) windows.push({
+				key: `rl-${winName}`,
+				span,
+				name: span ? void 0 : winName,
+				used: pct,
+				resetsAt: asTime$1(item.reset_at),
+				detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`
+			});
+			else extras.push({
+				id: `rl-${winName}`,
+				labelZh: winName,
+				labelEn: winName,
+				value: used !== void 0 ? formatAmount(used, unit) : "∞",
+				summary: !extras.length
+			});
+		}
+		return buildRelayUsage(relay, {
+			plan: plan ?? "Rate limit",
+			windows,
+			extras
+		});
+	}
+	const remaining = asNumber$1(json.remaining ?? json.balance);
+	if (remaining === void 0) throw new Error("sub2api 未返回余额数据");
+	if (plan === "钱包余额") plan = void 0;
+	extras.push({
+		id: "balance",
+		labelZh: "余额",
+		labelEn: "Balance",
+		value: remaining < 0 ? "∞" : formatAmount(remaining, unit),
+		summary: true
+	});
+	return buildRelayUsage(relay, {
+		plan,
+		windows,
+		extras
+	});
+}
+function parseNewApiSubscriptionPayload(relay, json, usedUsd) {
+	const errObj = json.error;
+	const err = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json.message);
+	if (err) throw new Error(err);
+	const total = asNumber$1(json.hard_limit_usd) ?? asNumber$1(json.soft_limit_usd) ?? asNumber$1(json.system_hard_limit_usd);
+	if (total === void 0) throw new Error("未返回订阅额度");
+	const windows = [];
+	const extras = [];
+	if (usedUsd !== void 0 && total > 0) {
+		const remaining = Math.max(0, total - usedUsd);
+		windows.push({
+			key: "subscription",
+			name: "Subscription",
+			used: clampPct$1(usedUsd / total * 100),
+			detail: `${formatAmount(usedUsd, "USD")} / ${formatAmount(total, "USD")}`
+		});
+		extras.push({
+			id: "remaining",
+			labelZh: "剩余额度",
+			labelEn: "Remaining",
+			value: formatAmount(remaining, "USD"),
+			summary: true
+		});
+	} else extras.push({
+		id: "total",
+		labelZh: "总额度",
+		labelEn: "Total",
+		value: formatAmount(total, "USD"),
+		summary: true
+	});
+	const accessUntil = asTime$1(json.access_until);
+	if (accessUntil) extras.push({
+		id: "expires",
+		labelZh: "有效期至",
+		labelEn: "Expires",
+		value: formatDateShort(accessUntil),
+		tone: "muted"
+	});
+	return buildRelayUsage(relay, {
+		plan: "Subscription",
+		windows,
+		extras
+	});
+}
+function isNewApiSubscriptionShape(json) {
+	return json.hard_limit_usd !== void 0 || json.soft_limit_usd !== void 0 || json.system_hard_limit_usd !== void 0;
+}
+/**
+* QuantumNous/new-api's GET /api/usage/token returns raw internal quota units
+* (500,000 = $1) with `data.object === "token_usage"`. Some third-party forks
+* expose pre-divided USD floats without that marker, so scale only when the
+* standard marker is present or all positive values look like integer quota.
+*/
+function scaleTokenUsageAmount(value, useQuotaUnits) {
+	if (value === void 0) return void 0;
+	return useQuotaUnits ? value / NEWAPI_QUOTA_PER_USD : value;
+}
+function parseNewApiBody(relay, json, subscriptionUsedUsd) {
+	if (isNewApiSubscriptionShape(json)) return parseNewApiSubscriptionPayload(relay, json, subscriptionUsedUsd);
+	if (!(json.success === true || json.code === true)) throw new Error(readText$1(json.message) ?? "查询失败");
+	const data = json.data ?? {};
+	const windows = [];
+	const extras = [];
+	if (data.total_available !== void 0 || data.total_used !== void 0 || data.unlimited_quota !== void 0) {
+		const rawGranted = asNumber$1(data.total_granted);
+		const rawUsed = asNumber$1(data.total_used);
+		const rawAvailable = asNumber$1(data.total_available);
+		const nums = [
+			rawGranted,
+			rawUsed,
+			rawAvailable
+		].filter((n) => n !== void 0 && n > 0);
+		const useQuotaUnits = data.object === "token_usage" || nums.length > 0 && nums.every((n) => Number.isInteger(n)) && Math.max(...nums) >= 1e3;
+		const granted = scaleTokenUsageAmount(rawGranted, useQuotaUnits);
+		const used = scaleTokenUsageAmount(rawUsed, useQuotaUnits);
+		const available = scaleTokenUsageAmount(rawAvailable, useQuotaUnits);
+		const unlimited = Boolean(data.unlimited_quota);
+		const tokenName = readText$1(data.name);
+		if (unlimited) {
+			extras.push({
+				id: "unlimited",
+				labelZh: "剩余额度",
+				labelEn: "Remaining",
+				value: "∞",
+				summary: true
+			});
+			if (used !== void 0) extras.push({
+				id: "used",
+				labelZh: "已用额度",
+				labelEn: "Used",
+				value: formatAmount(used, "USD"),
+				tone: "muted"
+			});
+		} else {
+			const total = granted ?? (available !== void 0 && used !== void 0 ? available + used : void 0);
+			const pct = pctOf(used, total);
+			if (pct !== void 0 && total !== void 0) windows.push({
+				key: "token-quota",
+				name: tokenName ?? "Token",
+				used: pct,
+				detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`
+			});
+			if (available !== void 0) extras.push({
+				id: "remaining",
+				labelZh: "剩余额度",
+				labelEn: "Remaining",
+				value: formatAmount(available, "USD"),
+				summary: true
+			});
+			else if (used !== void 0) extras.push({
+				id: "used",
+				labelZh: "已用额度",
+				labelEn: "Used",
+				value: formatAmount(used, "USD"),
+				summary: true
+			});
+		}
+		const expiresAt = asTime$1(data.expires_at);
+		if (expiresAt) extras.push({
+			id: "expires",
+			labelZh: "有效期至",
+			labelEn: "Expires",
+			value: formatDateShort(expiresAt),
+			tone: "muted"
+		});
+		return buildRelayUsage(relay, {
+			plan: tokenName,
+			windows,
+			extras
+		});
+	}
+	const quota = asNumber$1(data.quota);
+	const usedQuota = asNumber$1(data.used_quota);
+	if (quota === void 0 && usedQuota === void 0) throw new Error("未返回账户额度信息");
+	if (!(data.status === void 0 || data.status === null || data.status === 1)) throw new Error("账户已被禁用");
+	const group = readText$1(data.group);
+	const plan = group && group.toLowerCase() !== "default" ? group : void 0;
+	if (quota !== void 0) extras.push({
+		id: "balance",
+		labelZh: "余额",
+		labelEn: "Balance",
+		value: formatAmount(quota / NEWAPI_QUOTA_PER_USD, "USD"),
+		summary: true
+	});
+	if (usedQuota !== void 0) extras.push({
+		id: "used",
+		labelZh: "已用",
+		labelEn: "Used",
+		value: formatAmount(usedQuota / NEWAPI_QUOTA_PER_USD, "USD"),
+		tone: "muted",
+		summary: quota === void 0
+	});
+	return buildRelayUsage(relay, {
+		plan,
+		windows,
+		extras
+	});
+}
+function parseOpenRouterPayload(relay, json, creditsJson) {
+	if (json.error) {
+		const errObj = json.error;
+		const msg = typeof errObj === "object" ? readText$1(errObj.message) : readText$1(errObj);
+		throw new Error(msg ?? "OpenRouter 查询失败");
+	}
+	const data = json.data;
+	if (!data || typeof data !== "object") throw new Error("OpenRouter 未返回有效数据");
+	const windows = [];
+	const extras = [];
+	if (data.total_credits !== void 0 || data.total_usage !== void 0) {
+		const total = asNumber$1(data.total_credits);
+		const used = asNumber$1(data.total_usage);
+		const remaining = total !== void 0 && used !== void 0 ? Math.max(0, total - used) : total;
+		const pct = pctOf(used, total);
+		if (pct !== void 0 && total !== void 0) windows.push({
+			key: "credits",
+			name: "Credits",
+			used: pct,
+			detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`
+		});
+		if (remaining !== void 0) extras.push({
+			id: "remaining",
+			labelZh: "余额",
+			labelEn: "Remaining",
+			value: formatAmount(remaining, "USD"),
+			summary: true
+		});
+		return buildRelayUsage(relay, {
+			plan: "Credits",
+			windows,
+			extras
+		});
+	}
+	let limit = asNumber$1(data.limit);
+	let remaining = asNumber$1(data.limit_remaining);
+	let used = asNumber$1(data.usage);
+	const creditsData = creditsJson?.data;
+	if (limit === void 0 && remaining === void 0 && creditsData) {
+		const totalCredits = asNumber$1(creditsData.total_credits);
+		const totalUsage = asNumber$1(creditsData.total_usage);
+		if (totalCredits !== void 0) {
+			limit = totalCredits;
+			if (totalUsage !== void 0) {
+				used = totalUsage;
+				remaining = Math.max(0, totalCredits - totalUsage);
+			} else remaining = totalCredits;
+		}
+	}
+	const resetSpan = parseWindowSpan(readText$1(data.limit_reset) ?? "");
+	const isFree = Boolean(data.is_free_tier);
+	const windowUsed = limit !== void 0 && remaining !== void 0 ? Math.max(0, limit - remaining) : used;
+	const pct = pctOf(windowUsed, limit);
+	if (pct !== void 0 && limit !== void 0) windows.push({
+		key: resetSpan ? `limit-${resetSpan}` : "limit",
+		span: resetSpan,
+		name: resetSpan ? void 0 : "Limit",
+		used: pct,
+		detail: `${formatAmount(windowUsed ?? 0, "USD")} / ${formatAmount(limit, "USD")}`
+	});
+	if (remaining !== void 0) extras.push({
+		id: "remaining",
+		labelZh: "剩余额度",
+		labelEn: "Remaining",
+		value: formatAmount(remaining, "USD"),
+		summary: true
+	});
+	else extras.push({
+		id: "unlimited",
+		labelZh: "剩余额度",
+		labelEn: "Remaining",
+		value: "∞",
+		summary: true
+	});
+	if (used !== void 0 && !windows.length) extras.push({
+		id: "used",
+		labelZh: "已用",
+		labelEn: "Used",
+		value: formatAmount(used, "USD"),
+		tone: "muted"
+	});
+	return buildRelayUsage(relay, {
+		plan: isFree ? "Free" : void 0,
+		windows,
+		extras
+	});
+}
+function parseGenericPayload(relay, json) {
+	if ((json.is_active ?? json.isValid ?? true) === false) throw new Error(readText$1(json.message) ?? "API Key 无效");
+	const quota = json.quota && typeof json.quota === "object" ? json.quota : {};
+	const unit = readText$1(json.unit) ?? readText$1(quota.unit) ?? "USD";
+	const remaining = asNumber$1(json.remaining ?? quota.remaining ?? json.balance);
+	const used = asNumber$1(quota.used ?? json.used);
+	const limit = asNumber$1(quota.limit ?? json.limit);
+	const windows = [];
+	const extras = [];
+	const pct = pctOf(used, limit);
+	if (pct !== void 0 && limit !== void 0) windows.push({
+		key: "quota",
+		name: "Quota",
+		used: pct,
+		detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`
+	});
+	if (remaining !== void 0) extras.push({
+		id: "remaining",
+		labelZh: "余额",
+		labelEn: "Remaining",
+		value: formatAmount(remaining, unit),
+		summary: true
+	});
+	else if (used !== void 0 && !windows.length) extras.push({
+		id: "used",
+		labelZh: "已用",
+		labelEn: "Used",
+		value: formatAmount(used, unit),
+		summary: true
+	});
+	const extraText = readText$1(json.extra);
+	if (extraText) extras.push({
+		id: "extra",
+		labelZh: "说明",
+		labelEn: "Note",
+		value: extraText,
+		tone: "muted"
+	});
+	if (!windows.length && !extras.length) throw new Error("未解析到余额或额度字段");
+	return buildRelayUsage(relay, {
+		plan: readText$1(json.planName),
+		windows,
+		extras
+	});
+}
+function buildRelayUsage(relay, data) {
+	return {
+		id: relayProviderId(relay.id),
+		kind: "relay",
+		name: relayDisplayName(relay),
+		status: "ok",
+		plan: data.plan,
+		url: relay.baseUrl,
+		relayId: relay.id,
+		relayType: relay.type,
+		windows: data.windows,
+		extras: data.extras.length ? data.extras : void 0
+	};
+}
+async function fetchNewApiSubscriptionUsage(baseUrl, headers) {
+	try {
+		const totalUsage = asNumber$1((await queryJson(baseUrl, "/dashboard/billing/usage", headers, 1e4)).total_usage);
+		return totalUsage !== void 0 ? totalUsage / 100 : void 0;
+	} catch {
+		return;
+	}
+}
+async function fetchRelay(relay, token) {
+	const cleanToken = token.trim();
+	if (!cleanToken) throw new Error("未配置 API Key");
+	const parsed = normalizeRelayUrl(relay.baseUrl, relay.type);
+	if (!parsed) throw new Error("中转站地址无效");
+	const path = normalizeRelayPath(relay.path, relay.type);
+	const headers = {
+		Authorization: `Bearer ${cleanToken}`,
+		Accept: "application/json"
+	};
+	if (relay.type === "newapi") {
+		headers["Content-Type"] = "application/json";
+		if (relay.userId.trim()) headers["New-Api-User"] = relay.userId.trim();
+	}
+	const subHeaders = { ...headers };
+	delete subHeaders["New-Api-User"];
+	try {
+		const json = await queryJson(parsed.baseUrl, path, headers);
+		switch (relay.type) {
+			case "sub2api": return parseSub2Api(relay, json);
+			case "newapi":
+				if (isNewApiSubscriptionShape(json)) return parseNewApiBody(relay, json, await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders));
+				return parseNewApiBody(relay, json);
+			case "openrouter": {
+				const data = json.data ?? {};
+				let creditsJson;
+				if (data.total_credits === void 0 && data.total_usage === void 0 && data.limit == null && data.limit_remaining == null) try {
+					creditsJson = await queryJson(parsed.baseUrl, "/api/v1/credits", headers, 8e3);
+				} catch {}
+				return parseOpenRouterPayload(relay, json, creditsJson);
+			}
+			case "generic": return parseGenericPayload(relay, json);
+		}
+	} catch (firstError) {
+		if (relay.type === "newapi" && path !== "/dashboard/billing/subscription") try {
+			return parseNewApiBody(relay, await queryJson(parsed.baseUrl, "/dashboard/billing/subscription", subHeaders), await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders));
+		} catch {}
+		throw firstError;
+	}
+}
+async function loadRelay(relay, token) {
+	try {
+		return await fetchRelay(relay, token);
+	} catch (error) {
+		return {
+			id: relayProviderId(relay.id),
+			kind: "relay",
+			name: relayDisplayName(relay),
+			status: "error",
+			url: relay.baseUrl,
+			relayId: relay.id,
+			relayType: relay.type,
+			windows: [],
+			error: errorText(error)
+		};
+	}
+}
+function cleanSiteTitle(raw) {
+	return raw.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+function extractHtmlTitle(html) {
+	const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+	if (title?.[1]) {
+		const cleaned = cleanSiteTitle(title[1]);
+		if (cleaned) return cleaned;
+	}
+	const og = /<meta[^>]+property=["']og:site_name["'][^>]*>/i.exec(html);
+	const content = og ? /content=["']([^"']*)["']/i.exec(og[0]) : null;
+	if (content?.[1]) {
+		const cleaned = cleanSiteTitle(content[1]);
+		if (cleaned) return cleaned;
+	}
+	return null;
+}
+async function detectRelaySiteName(baseUrl, type) {
+	if (type === "openrouter") return "OpenRouter";
+	const parsed = normalizeRelayUrl(baseUrl, type);
+	if (!parsed) return null;
+	const candidates = [];
+	if (type === "newapi") candidates.push(`${parsed.baseUrl}/api/status`);
+	candidates.push(`${parsed.baseUrl}/`);
+	for (const url of candidates) try {
+		const response = await fetchWithTimeout(url, { method: "GET" }, 5e3);
+		if (!response.ok) continue;
+		const text = await response.text();
+		if (!text.trim()) continue;
+		if (url.endsWith("/api/status")) try {
+			const json = JSON.parse(text);
+			const data = json.data;
+			const name = readText$1(data?.system_name) ?? readText$1(json.system_name);
+			if (name) return cleanSiteTitle(name);
+		} catch {}
+		const htmlTitle = extractHtmlTitle(text);
+		if (htmlTitle) return htmlTitle;
+	} catch {}
+	return null;
+}
+// src/api.ts
+var CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+var CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
+var DEFAULT_CLAUDE_PATH = "~/.claude/.credentials.json";
+var DEFAULT_CODEX_PATH = "~/.codex/auth.json";
+var CLAUDE_PLANS = {
+	pro: "Pro",
+	max: "Max",
+	team: "Team",
+	enterprise: "Enterprise"
+};
+var CODEX_PLANS = {
+	free: "Free",
+	go: "Go",
+	plus: "Plus",
+	pro: "Pro",
+	prolite: "Pro Lite",
+	team: "Team",
+	business: "Business",
+	enterprise: "Enterprise",
+	edu: "Edu"
+};
+var BUILTIN_IDS = [
+	"claude",
+	"codex",
+	"gemini",
+	"grok"
+];
+var NAMES = {
+	claude: "Claude",
+	codex: "Codex",
+	gemini: "Gemini",
+	grok: "Grok"
+};
+var USAGE_URLS = {
+	claude: "https://claude.ai/settings/usage",
+	codex: "https://chatgpt.com/settings/usage?tab=overview",
+	gemini: "https://gemini.google.com",
+	grok: "https://grok.com"
+};
+var PROVIDER_HINTS = {
+	claude: "运行 claude 登录或在设置中粘贴凭据",
+	codex: "运行 codex login",
+	gemini: "运行 gemini 登录",
+	grok: "运行 grok 登录"
+};
+var claudeCache;
+var codexCache;
+function asNumber(value) {
+	if (value === null || value === void 0 || value === "") return void 0;
+	const n = typeof value === "string" ? Number(value) : value;
+	return typeof n === "number" && Number.isFinite(n) ? n : void 0;
+}
+function asTime(value) {
+	if (typeof value === "number" && Number.isFinite(value) && value > 0) return value < 1e10 ? value * 1e3 : value;
+	if (typeof value !== "string" || !value.trim()) return void 0;
+	const n = Number(value);
+	if (Number.isFinite(n) && n > 0) return n < 1e10 ? n * 1e3 : n;
+	const t = Date.parse(value);
+	return Number.isFinite(t) ? t : void 0;
+}
+function readText(value) {
+	return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function clampPct(value) {
+	return Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
+}
+function formatCents(cents) {
+	const dollars = cents / 100;
+	return `$${cents % 100 ? dollars.toFixed(2) : dollars.toFixed(0)}`;
+}
+function formatCodexPlan(raw) {
+	const key = (readText(raw) ?? "").toLowerCase().replace(/^chatgpt_/, "");
+	if (!key) return void 0;
+	return CODEX_PLANS[key] ?? key.split("_").filter(Boolean).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+}
+async function readFileText(path) {
+	if (typeof $metrix.readFile === "function") {
+		const text = await $metrix.readFile(path);
+		if (!text.trim()) throw new Error(`空文件：${path}`);
+		return text;
+	}
+	if ($metrix.files && typeof $metrix.files.read === "function") {
+		const bytes = await $metrix.files.read(path, { length: 1048576 });
+		if (!bytes.length) throw new Error(`空文件：${path}`);
+		return new TextDecoder().decode(bytes);
+	}
+	throw new Error(`ENOENT: ${path}`);
+}
+async function readJSONFile(path) {
+	const text = await readFileText(path);
+	return JSON.parse(text);
+}
+async function requestJSON(url, init, rateLimitMessage) {
+	const response = await fetchWithTimeout(url, init, 15e3);
+	if (response.status === 429 && rateLimitMessage) throw new Error(rateLimitMessage);
+	if (!response.ok) {
+		const body = await response.text().catch(() => "");
+		throw new Error(`HTTP ${response.status}${body ? `：${body.slice(0, 120)}` : ""}`);
+	}
+	return await response.json();
+}
+function providerError(id, error) {
+	const message = errorText(error);
+	const missing = /ENOENT|空文件|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|未配置凭据/i.test(message);
+	return {
+		id,
+		kind: "builtin",
+		name: NAMES[id],
+		url: USAGE_URLS[id],
+		status: missing ? "missing" : "error",
+		windows: [],
+		error: missing ? "尚未登录" : message,
+		hint: PROVIDER_HINTS[id]
+	};
+}
+function parseClaude(raw) {
+	const text = raw.trim();
+	if (!text) return void 0;
+	if (!text.startsWith("{")) return { access: text };
+	try {
+		const root = JSON.parse(text);
+		const inner = root.claudeAiOauth ?? root.claudeAiOAuth ?? root;
+		const access = readText(inner.accessToken) ?? readText(inner.access_token);
+		if (!access) return void 0;
+		const subType = readText(inner.subscriptionType)?.toLowerCase();
+		return {
+			access,
+			refresh: readText(inner.refreshToken) ?? readText(inner.refresh_token),
+			expiresAt: asTime(inner.expiresAt ?? inner.expires_at ?? inner.expiry_date),
+			plan: subType ? CLAUDE_PLANS[subType] : void 0
+		};
+	} catch {
+		return;
+	}
+}
+async function readClaudeRaw(credPath) {
+	try {
+		const secret = $metrix.secret("claude");
+		if (secret && secret.trim()) return secret;
+	} catch {}
+	if (credPath.trim()) try {
+		const fileText = await readFileText(credPath.trim());
+		if (fileText.trim()) return fileText;
+	} catch {}
+	if (typeof $metrix.readCredential === "function") {
+		let allowed = true;
+		if (typeof $metrix.caniuse === "function") try {
+			allowed = await $metrix.caniuse("readCredential");
+		} catch {
+			allowed = true;
+		}
+		if (allowed) {
+			const userName = $metrix.userName ?? "";
+			const candidates = /^[a-zA-Z0-9._-]+$/.test(userName) ? [userName, "claude-code-user"] : ["claude-code-user"];
+			for (const account of new Set(candidates)) try {
+				const item = await $metrix.readCredential("Claude Code-credentials", account);
+				if (item && item.trim()) return item;
+			} catch {}
+		}
+	}
+	throw new Error("未配置凭据");
+}
+async function refreshClaude(cred) {
+	if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+	const data = await requestJSON("https://platform.claude.com/v1/oauth/token", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/x-www-form-urlencoded",
+			Accept: "application/json"
+		},
+		body: new URLSearchParams({
+			grant_type: "refresh_token",
+			refresh_token: cred.refresh,
+			client_id: CLAUDE_CLIENT_ID
+		})
+	});
+	const access = readText(data.access_token);
+	if (!access) throw new Error("凭据刷新失败");
+	return {
+		access,
+		refresh: readText(data.refresh_token) ?? cred.refresh,
+		expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1e3,
+		plan: cred.plan
+	};
+}
+async function fetchClaude(options = {}) {
+	const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
+	if (!cred) throw new Error("凭据格式无效");
+	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
+		cred = await refreshClaude(cred);
+		claudeCache = {
+			source: raw,
+			value: cred
+		};
+	}
+	const load = (access) => requestJSON("https://api.anthropic.com/api/oauth/usage", { headers: {
+		Authorization: `Bearer ${access}`,
+		"anthropic-beta": "oauth-2025-04-20",
+		Accept: "application/json"
+	} }, "Anthropic 正在限流，请稍后重试");
+	let data;
+	try {
+		data = await load(cred.access);
+	} catch (error) {
+		if (!/HTTP 401/.test(errorText(error))) throw error;
+		if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+		cred = await refreshClaude(cred);
+		claudeCache = {
+			source: raw,
+			value: cred
+		};
+		data = await load(cred.access);
+	}
+	const windows = [];
+	const add = (key, span, name) => {
+		const box = data[key];
+		const used = asNumber(box?.utilization);
+		if (!box || used === void 0) return;
+		windows.push({
+			key,
+			span,
+			name,
+			used: clampPct(used),
+			resetsAt: asTime(box.resets_at)
+		});
+	};
+	add("five_hour", 5 * HOUR);
+	add("seven_day", 7 * DAY);
+	add("seven_day_opus", 7 * DAY, "Opus");
+	add("seven_day_sonnet", 7 * DAY, "Sonnet");
+	add("seven_day_oauth_apps", 7 * DAY, "OAuth apps");
+	const extras = [];
+	const extraRaw = data.extra_usage;
+	const extraUsed = asNumber(extraRaw?.used_credits);
+	const extraLimit = asNumber(extraRaw?.monthly_limit);
+	if (extraRaw?.is_enabled === true && extraUsed !== void 0 && extraLimit !== void 0 && extraLimit > 0) extras.push({
+		id: "extra-usage",
+		labelZh: "额外用量",
+		labelEn: "Extra usage",
+		used: clampPct(extraUsed / extraLimit * 100),
+		value: `${formatCents(extraUsed)} / ${formatCents(extraLimit)}`
+	});
+	if (!windows.length && !extras.length) throw new Error("Claude 未返回配额");
+	return {
+		id: "claude",
+		kind: "builtin",
+		name: NAMES.claude,
+		url: USAGE_URLS.claude,
+		status: "ok",
+		plan: cred.plan,
+		windows,
+		extras: extras.length ? extras : void 0
+	};
+}
+async function refreshCodex(cred) {
+	if (!cred.refresh) throw new Error("Codex 登录已过期，运行 codex login");
+	const data = await requestJSON("https://auth.openai.com/oauth/token", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			client_id: CODEX_CLIENT_ID,
+			grant_type: "refresh_token",
+			refresh_token: cred.refresh,
+			scope: "openid profile email"
+		})
+	});
+	const access = readText(data.access_token);
+	if (!access) throw new Error("Codex 刷新失败，运行 codex login");
+	return {
+		access,
+		refresh: readText(data.refresh_token) ?? cred.refresh,
+		expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1e3
+	};
+}
+function parseCodexRateLimit(rate, prefix, name) {
+	if (!rate || typeof rate !== "object") return [];
+	const boxMap = rate;
+	const out = [];
+	for (const slot of ["primary_window", "secondary_window"]) {
+		const box = boxMap[slot];
+		const used = asNumber(box?.used_percent);
+		if (!box || used === void 0) continue;
+		const seconds = asNumber(box.limit_window_seconds) ?? 0;
+		const resetAfter = asNumber(box.reset_after_seconds);
+		out.push({
+			key: `${prefix}:${seconds || slot}`,
+			span: seconds > 0 ? seconds * 1e3 : void 0,
+			name,
+			used: clampPct(used),
+			resetsAt: asTime(box.reset_at) ?? (resetAfter !== void 0 ? Date.now() + resetAfter * 1e3 : void 0)
+		});
+	}
+	return out;
+}
+async function fetchCodex(options = {}) {
+	const tokens = (await readJSONFile((options.codexAuth || DEFAULT_CODEX_PATH).trim() || DEFAULT_CODEX_PATH)).tokens ?? {};
+	const access = readText(tokens.access_token);
+	const account = readText(tokens.account_id);
+	if (!access) throw new Error("Codex 凭据不完整，运行 codex login");
+	const source = JSON.stringify(tokens);
+	let cred = codexCache?.source === source ? codexCache.value : {
+		access,
+		refresh: readText(tokens.refresh_token)
+	};
+	const load = async (token) => {
+		const headers = {
+			Authorization: `Bearer ${token}`,
+			Accept: "application/json"
+		};
+		if (account) headers["ChatGPT-Account-Id"] = account;
+		return requestJSON("https://chatgpt.com/backend-api/wham/usage", { headers }, "ChatGPT 正在限流，请稍后重试");
+	};
+	let data;
+	try {
+		data = await load(cred.access);
+	} catch (error) {
+		const message = errorText(error);
+		if (!/HTTP 401/.test(message)) {
+			if (/HTTP 403/.test(message)) throw new Error("Codex 登录已过期，运行 codex login");
+			throw error;
+		}
+		cred = await refreshCodex(cred);
+		codexCache = {
+			source,
+			value: cred
+		};
+		data = await load(cred.access);
+	}
+	const windows = [...parseCodexRateLimit(data.rate_limit, "main"), ...parseCodexRateLimit(data.code_review_rate_limit, "review", "Code review")];
+	if (Array.isArray(data.additional_rate_limits)) for (const raw of data.additional_rate_limits) {
+		if (!raw || typeof raw !== "object") continue;
+		const item = raw;
+		const limitName = readText(item.limit_name) ?? readText(item.metered_feature) ?? "Limit";
+		windows.push(...parseCodexRateLimit(item.rate_limit, `extra-${limitName}`, limitName));
+	}
+	const extras = [];
+	const credits = data.credits;
+	if (credits && typeof credits === "object") {
+		if (credits.unlimited === true) extras.push({
+			id: "credits",
+			labelZh: "积分",
+			labelEn: "Credits",
+			value: "∞"
+		});
+		else {
+			const balance = asNumber(credits.balance);
+			if (credits.has_credits && balance !== void 0 && balance > 0) extras.push({
+				id: "credits",
+				labelZh: "积分",
+				labelEn: "Credits",
+				value: balance.toLocaleString("en-US", { maximumFractionDigits: 2 })
+			});
+		}
+	}
+	if (!windows.length && !extras.length) throw new Error("Codex 未返回配额");
+	return {
+		id: "codex",
+		kind: "builtin",
+		name: NAMES.codex,
+		url: USAGE_URLS.codex,
+		status: "ok",
+		plan: formatCodexPlan(data.plan_type),
+		windows,
+		extras: extras.length ? extras : void 0
+	};
+}
+async function fetchGemini() {
+	const file = await readJSONFile("~/.gemini/oauth_creds.json");
+	const access = readText(file.access_token);
+	if (!access) throw new Error("Gemini 凭据不完整，运行 gemini");
+	const expiry = asTime(file.expiry_date);
+	if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+	const headers = {
+		Authorization: `Bearer ${access}`,
+		"Content-Type": "application/json",
+		Accept: "application/json"
+	};
+	let project = readText(file.project_id);
+	let tier = "";
+	try {
+		const assist = await requestJSON("https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist", {
+			method: "POST",
+			headers,
+			body: "{}"
+		});
+		const projectValue = assist.cloudaicompanionProject;
+		if (typeof projectValue === "string") project = projectValue;
+		else if (projectValue && typeof projectValue === "object") project = readText(projectValue.id) ?? project;
+		const currentTier = assist.currentTier;
+		tier = readText(currentTier?.name) ?? readText(currentTier?.id) ?? "";
+	} catch {}
+	const quota = await requestJSON("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota", {
+		method: "POST",
+		headers,
+		body: JSON.stringify(project ? { project } : {})
+	});
+	const buckets = Array.isArray(quota.buckets) ? quota.buckets : [];
+	const windows = [];
+	for (const raw of buckets) {
+		const bucket = raw;
+		const remaining = asNumber(bucket.remainingFraction);
+		const model = readText(bucket.modelId);
+		if (remaining === void 0 || !model) continue;
+		windows.push({
+			name: model.replace(/^gemini-/i, ""),
+			used: clampPct((1 - remaining) * 100),
+			resetsAt: asTime(bucket.resetTime)
+		});
+	}
+	if (!windows.length) throw new Error("Gemini 未返回配额");
+	windows.sort((a, b) => b.used - a.used);
+	return {
+		id: "gemini",
+		kind: "builtin",
+		name: NAMES.gemini,
+		url: USAGE_URLS.gemini,
+		status: "ok",
+		plan: tier || void 0,
+		windows
+	};
+}
+async function fetchGrok() {
+	const file = await readJSONFile("~/.grok/auth.json");
+	let entry;
+	for (const [scope, value] of Object.entries(file)) {
+		if (!value || typeof value !== "object") continue;
+		const item = value;
+		if (!readText(item.key)) continue;
+		if (scope.startsWith("https://auth.x.ai") || scope.includes("/sign-in")) entry = item;
+	}
+	const access = readText(entry?.key);
+	if (!access) throw new Error("Grok 凭据不完整，运行 grok 登录");
+	const expiry = asTime(entry?.expires_at);
+	if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+	const data = await requestJSON("https://cli-chat-proxy.grok.com/v1/billing?format=credits", { headers: {
+		Authorization: `Bearer ${access}`,
+		"X-XAI-Token-Auth": "xai-grok-cli",
+		Accept: "application/json"
+	} });
+	const config = data.config ?? {};
+	const used = asNumber(config.creditUsagePercent);
+	if (used === void 0) throw new Error("Grok 未返回配额");
+	const period = config.currentPeriod ?? {};
+	const start = asTime(period.start);
+	const end = asTime(period.end) ?? asTime(config.billingPeriodEnd);
+	const plan = readText(config.subscriptionTier) ?? readText(data.subscriptionTier);
+	return {
+		id: "grok",
+		kind: "builtin",
+		name: NAMES.grok,
+		url: USAGE_URLS.grok,
+		status: "ok",
+		plan: plan ? String(plan).replace(/^grok/i, "Grok") : void 0,
+		windows: [{
+			span: start && end && end > start ? end - start : void 0,
+			used: clampPct(used),
+			resetsAt: end
+		}]
+	};
+}
+var FETCHERS = {
+	claude: fetchClaude,
+	codex: fetchCodex,
+	gemini: fetchGemini,
+	grok: fetchGrok
+};
+async function loadProvider(id, options = {}) {
+	try {
+		return await FETCHERS[id](options);
+	} catch (error) {
+		return providerError(id, error);
+	}
+}
+async function loadAll(options = {}, relays = [], relayTokens = {}) {
+	return Promise.all([...BUILTIN_IDS.map((id) => loadProvider(id, options)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? ""))]);
+}
+// src/state.ts
+var WEEK = 7 * DAY;
+var CYCLE_SLACK = 9e5;
+var HISTORY_KEY = "aiusage:history:v1";
+var ALERTED_KEY = "aiusage:alerted:v1";
+var history = readJSON(HISTORY_KEY, {});
+var alerted = readJSON(ALERTED_KEY, {});
+var notchAlerted = {};
+var notificationUrls = /* @__PURE__ */ new Map();
+var threshold = 90;
+var notchActivityEnabled = true;
+var builtinOptions = {};
+var relays = loadRelayConfigs();
+var items = initialItems();
+var updatedAt = 0;
+var loading = false;
+var notchActivity;
+var formPhase = "closed";
+var formDraft = null;
+var formError = "";
+var refreshGen = 0;
+function pendingBuiltin(id) {
+	return {
+		id,
+		kind: "builtin",
+		name: NAMES[id],
+		url: USAGE_URLS[id],
+		status: "loading",
+		windows: []
+	};
+}
+function pendingRelay(relay) {
+	return {
+		id: relayProviderId(relay.id),
+		kind: "relay",
+		name: relayDisplayName(relay),
+		url: relay.baseUrl,
+		relayId: relay.id,
+		relayType: relay.type,
+		status: "loading",
+		windows: []
+	};
+}
+function initialItems() {
+	return [...BUILTIN_IDS.map(pendingBuiltin), ...relays.map(pendingRelay)];
+}
+function setThreshold(value) {
+	threshold = Number.isFinite(value) && value > 0 ? Math.min(100, value) : 0;
+}
+function syncInputs(inputs) {
+	setThreshold(Number(inputs.threshold ?? 90));
+	notchActivityEnabled = inputs.notchActivity !== false;
+	const claudeCredentials = typeof inputs.claudeCredentials === "string" ? inputs.claudeCredentials.trim() : "";
+	const codexAuth = typeof inputs.codexAuth === "string" ? inputs.codexAuth.trim() : "";
+	builtinOptions = {
+		claudeCredentials: claudeCredentials || void 0,
+		codexAuth: codexAuth || void 0
+	};
+}
+async function probeCapabilities() {
+	if (typeof $metrix.caniuse === "function") try {
+		const [canPerm, canSecret] = await Promise.all([$metrix.caniuse("permissions.request"), $metrix.caniuse("setSecret")]);
+		return;
+	} catch {}
+	typeof $metrix.permissions?.request === "function" && $metrix.setSecret;
+}
+function windowKey(id, window) {
+	if (window.span !== void 0 || window.name !== void 0) return `${id}:${window.span ?? ""}:${window.name ?? ""}`;
+	return `${id}::${window.key ?? ""}`;
+}
+function forecastWindow(id, window) {
+	if (!window.span || !window.resetsAt || window.resetsAt <= Date.now()) return null;
+	const now = Date.now();
+	if (window.used >= 100) return {
+		full: true,
+		rate: 0
+	};
+	const start = window.resetsAt - window.span;
+	const key = windowKey(id, window);
+	const since = now - Math.max(HOUR, window.span / 7);
+	const from = (history[key] ?? []).find((s) => s.t >= Math.max(start, since) && s.t <= now - 18e5) ?? {
+		t: start,
+		used: 0
+	};
+	const rate = now > from.t ? Math.max(0, (window.used - from.used) / (now - from.t)) : 0;
+	const out = rate > 0 ? now + (100 - window.used) / rate : Number.POSITIVE_INFINITY;
+	return {
+		full: false,
+		rate,
+		runsOutAt: out < window.resetsAt ? out : void 0
+	};
+}
+function sameCycle(a, b) {
+	if (a === void 0) return false;
+	if (a === 0 && b === 0) return true;
+	return Math.abs(a - b) <= CYCLE_SLACK;
+}
+function record(next) {
+	const now = Date.now();
+	for (const item of next) {
+		if (item.status !== "ok") continue;
+		for (const window of item.windows) {
+			const key = windowKey(item.id, window);
+			const list = (history[key] ?? []).filter((sample) => now - sample.t < WEEK);
+			const last = list.at(-1);
+			if (last && Math.floor(last.t / 36e5) === Math.floor(now / 36e5)) last.used = window.used;
+			else list.push({
+				t: now,
+				used: window.used
+			});
+			history[key] = list;
+			remind(item, window, key);
+			maybeActivateNotch(item, window, key);
+		}
+	}
+	writeJSON(HISTORY_KEY, history);
+}
+function remind(item, window, key) {
+	const cycle = window.resetsAt ?? 0;
+	if (!threshold || window.used < threshold || sameCycle(alerted[key], cycle)) return;
+	alerted = {
+		...alerted,
+		[key]: cycle
+	};
+	writeJSON(ALERTED_KEY, alerted);
+	if (typeof Notification === "undefined") return;
+	const tag = `aiusage-${key}`;
+	if (item.url) notificationUrls.set(tag, item.url);
+	try {
+		const notice = new Notification(`${item.name} ${Math.round(window.used)}%`, {
+			body: window.resetsAt ? new Date(window.resetsAt).toLocaleString() : window.detail ?? "",
+			tag
+		});
+		if (item.url) {
+			const targetUrl = item.url;
+			notice.onclick = () => $metrix.openURL(targetUrl);
+		}
+	} catch {}
+}
+function maybeActivateNotch(item, window, key) {
+	const now = Date.now();
+	if (notchActivity && notchActivity.expiresAt <= now) notchActivity = void 0;
+	if (!notchActivityEnabled) return;
+	const cycle = window.resetsAt ?? 0;
+	if (sameCycle(notchAlerted[key], cycle)) return;
+	const fc = forecastWindow(item.id, window);
+	if (!(Boolean(fc?.runsOutAt) || threshold > 0 && window.used >= threshold)) return;
+	notchAlerted = {
+		...notchAlerted,
+		[key]: cycle
+	};
+	notchActivity = {
+		id: `${key}:${Math.round(cycle / 6e4)}`,
+		expiresAt: now + 8e3
+	};
+}
+function activeNotchActivity() {
+	if (notchActivity && notchActivity.expiresAt <= Date.now()) notchActivity = void 0;
+	return notchActivity;
+}
+function handleNotificationClick(tag) {
+	if (!tag) return;
+	const mapped = notificationUrls.get(tag);
+	if (mapped) {
+		$metrix.openURL(mapped);
+		return;
+	}
+	if (!tag.startsWith("aiusage-")) return;
+	const rest = tag.slice(8);
+	const match = items.find((item) => rest.startsWith(`${item.id}:`));
+	if (match?.url) $metrix.openURL(match.url);
+}
+function currentItems() {
+	return items.filter((item) => item.status === "ok" && Boolean(item.updatedAt) && !freshness(item.updatedAt, 3e5, "en").stale);
+}
+function maxUsed() {
+	return currentItems().reduce((max, item) => Math.max(max, ...item.windows.map((window) => window.used), 0), 0);
+}
+function mergeUsage(next, previous) {
+	if (next.status === "ok") return {
+		...next,
+		updatedAt: Date.now()
+	};
+	const hadData = Boolean(previous?.windows.length || previous?.extras?.length);
+	if (next.status === "error" && previous && hadData) return {
+		...next,
+		windows: previous.windows,
+		extras: previous.extras,
+		plan: previous.plan,
+		updatedAt: previous.updatedAt
+	};
+	return next;
+}
+async function refresh() {
+	if (loading) return;
+	loading = true;
+	const gen = ++refreshGen;
+	$metrix.invalidate();
+	try {
+		const relaySnapshot = [...relays];
+		const tokens = readRelayTokens();
+		const next = await loadAll(builtinOptions, relaySnapshot, tokens);
+		if (gen !== refreshGen) return;
+		record(next);
+		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
+		items = next.filter((item) => activeIds.has(item.id)).map((item) => mergeUsage(item, items.find((before) => before.id === item.id)));
+		for (const relay of relays) {
+			const pid = relayProviderId(relay.id);
+			if (!items.some((item) => item.id === pid)) items.push(pendingRelay(relay));
+		}
+		if (items.some((item) => item.status === "ok")) updatedAt = Date.now();
+	} finally {
+		loading = false;
+		$metrix.invalidate();
+	}
+}
+async function refreshRelay(relayId) {
+	const relay = relays.find((r) => r.id === relayId);
+	if (!relay) return;
+	const pid = relayProviderId(relay.id);
+	const result = await loadRelay(relay, readRelayTokens()[relay.id] ?? "");
+	if (!relays.some((r) => r.id === relayId)) return;
+	record([result]);
+	const existing = items.find((item) => item.id === pid);
+	const merged = mergeUsage(result, existing);
+	items = existing ? items.map((item) => item.id === pid ? merged : item) : [...items, merged];
+	if (merged.status === "ok") updatedAt = Date.now();
+	$metrix.invalidate();
+}
+function openAddRelay() {
+	if (formPhase === "submitting") return;
+	formPhase = "editing";
+	formError = "";
+	formDraft = {
+		editingId: null,
+		type: "sub2api",
+		name: "",
+		baseUrl: "",
+		path: RELAY_META.sub2api.defaultPath,
+		token: "",
+		userId: "",
+		hasSavedToken: false,
+		confirmDelete: false
+	};
+	$metrix.invalidate();
+}
+function openEditRelay(relayId) {
+	if (formPhase === "submitting") return;
+	const relay = relays.find((r) => r.id === relayId);
+	if (!relay) return;
+	const tokens = readRelayTokens();
+	formPhase = "editing";
+	formError = "";
+	formDraft = {
+		editingId: relay.id,
+		type: relay.type,
+		name: relay.name,
+		baseUrl: relay.baseUrl,
+		path: relay.path,
+		token: "",
+		userId: relay.userId,
+		hasSavedToken: Boolean(tokens[relay.id]),
+		confirmDelete: false
+	};
+	$metrix.invalidate();
+}
+function closeRelayForm() {
+	if (formPhase === "submitting") return;
+	formPhase = "closed";
+	formDraft = null;
+	formError = "";
+	$metrix.invalidate();
+}
+function updateRelayDraft(patch) {
+	if (!formDraft || formPhase !== "editing") return;
+	formDraft = {
+		...formDraft,
+		...patch
+	};
+	formError = "";
+	$metrix.invalidate();
+}
+function setRelayDraftType(nextType) {
+	if (!formDraft || formPhase !== "editing") return;
+	const prevDefault = RELAY_META[formDraft.type].defaultPath;
+	const curPath = formDraft.path.trim();
+	const nextPath = !curPath || curPath === prevDefault ? RELAY_META[nextType].defaultPath : formDraft.path;
+	let nextBase = formDraft.baseUrl;
+	if (nextType === "openrouter" && !nextBase.trim()) nextBase = RELAY_META.openrouter.defaultBaseUrl ?? "";
+	else if (formDraft.type === "openrouter" && nextType !== "openrouter" && nextBase.trim() === RELAY_META.openrouter.defaultBaseUrl) nextBase = "";
+	formDraft = {
+		...formDraft,
+		type: nextType,
+		path: nextPath,
+		baseUrl: nextBase,
+		confirmDelete: false
+	};
+	formError = "";
+	$metrix.invalidate();
+}
+async function revokeUnusedOrigin(oldBaseUrl) {
+	if (isStaticRelayOrigin(oldBaseUrl)) return;
+	let oldOrigin;
+	let isHttp;
+	try {
+		const u = new URL(oldBaseUrl);
+		oldOrigin = u.origin;
+		isHttp = u.protocol === "http:";
+	} catch {
+		return;
+	}
+	if (relays.some((r) => {
+		try {
+			return new URL(r.baseUrl).origin === oldOrigin;
+		} catch {
+			return false;
+		}
+	})) return;
+	if (typeof $metrix.permissions?.revoke !== "function") return;
+	if (typeof $metrix.caniuse === "function") try {
+		if (!await $metrix.caniuse("permissions.revoke")) return;
+	} catch {
+		return;
+	}
+	await $metrix.permissions.revoke({ network: [{
+		origin: oldOrigin,
+		fromURL: true,
+		...isHttp ? { allowHTTP: true } : {}
+	}] }).catch((err) => {
+		$metrix.log("aiusage permission revoke failed", errorText(err));
+	});
+}
+async function submitRelayForm(lang = "en") {
+	if (formPhase !== "editing" || !formDraft) return false;
+	const draft = formDraft;
+	const parsed = normalizeRelayUrl(draft.baseUrl, draft.type);
+	if (!parsed) {
+		formError = t(lang, "请输入有效的 http(s):// 中转站地址", "Enter a valid http(s):// base URL");
+		$metrix.invalidate();
+		return false;
+	}
+	const tokens = readRelayTokens();
+	const effectiveToken = draft.token.trim() || (draft.editingId ? tokens[draft.editingId] ?? "" : "");
+	if (!effectiveToken) {
+		formError = t(lang, "请填写 API Key / 访问令牌", "Enter an API key or access token");
+		$metrix.invalidate();
+		return false;
+	}
+	let permPromise = null;
+	if (!isStaticRelayOrigin(parsed.baseUrl)) {
+		if (typeof $metrix.permissions?.request !== "function") {
+			formError = t(lang, "当前 Metrix.Bar 版本不支持动态网络授权（需 0.4.0+）", "Dynamic network permissions require Metrix.Bar 0.4.0+");
+			$metrix.invalidate();
+			return false;
+		}
+		permPromise = $metrix.permissions.request(permissionSpecForRelay(parsed));
+	}
+	formPhase = "submitting";
+	formError = "";
+	$metrix.invalidate();
+	try {
+		if (permPromise) {
+			if (!(await permPromise)?.granted) {
+				formError = t(lang, "未授予网络访问权限", "Network permission was not granted");
+				return false;
+			}
+		}
+		const id = draft.editingId ?? newRelayId();
+		const existing = draft.editingId ? relays.find((r) => r.id === draft.editingId) : void 0;
+		await writeRelayTokens({
+			...tokens,
+			[id]: effectiveToken
+		});
+		let name = draft.name.trim();
+		if (!name && !existing?.name) name = await detectRelaySiteName(parsed.baseUrl, draft.type) ?? "";
+		const saved = {
+			id,
+			type: draft.type,
+			name,
+			baseUrl: parsed.baseUrl,
+			path: normalizeRelayPath(draft.path, draft.type),
+			userId: draft.type === "newapi" ? draft.userId.trim() : ""
+		};
+		if (existing) relays = relays.map((r) => r.id === id ? saved : r);
+		else relays = [...relays, saved];
+		saveRelayConfigs(relays);
+		const pid = relayProviderId(id);
+		if (!items.some((item) => item.id === pid)) items = [...items, pendingRelay(saved)];
+		else items = items.map((item) => item.id === pid ? {
+			...item,
+			name: relayDisplayName(saved),
+			url: saved.baseUrl,
+			relayType: saved.type
+		} : item);
+		if (existing && existing.baseUrl !== saved.baseUrl) revokeUnusedOrigin(existing.baseUrl);
+		formPhase = "closed";
+		formDraft = null;
+		formError = "";
+		$metrix.invalidate();
+		refreshRelay(saved.id);
+		return true;
+	} catch (error) {
+		formError = errorText(error);
+		return false;
+	} finally {
+		if (formPhase === "submitting") formPhase = "editing";
+		$metrix.invalidate();
+	}
+}
+async function deleteRelay(relayId) {
+	const existing = relays.find((r) => r.id === relayId);
+	if (!existing) return;
+	relays = relays.filter((r) => r.id !== relayId);
+	saveRelayConfigs(relays);
+	const pid = relayProviderId(relayId);
+	items = items.filter((item) => item.id !== pid);
+	const tokens = readRelayTokens();
+	if (relayId in tokens) {
+		delete tokens[relayId];
+		try {
+			await writeRelayTokens(tokens);
+		} catch (error) {
+			$metrix.log("aiusage delete relay token failed", errorText(error));
+		}
+	}
+	if (formDraft?.editingId === relayId) {
+		formPhase = "closed";
+		formDraft = null;
+		formError = "";
+	}
+	$metrix.invalidate();
+	await revokeUnusedOrigin(existing.baseUrl);
+}
+// src/shared/brands.ts
+var BRAND_PATHS = {
+	openai: {
+		viewBox: "0 0 256 260",
+		d: "M239.183914,106.202783 C245.054304,88.5242096 243.02228,69.1733805 233.607599,53.0998864 C219.451678,28.4588021 190.999703,15.7836129 163.213007,21.739505 C147.554077,4.32145883 123.794909,-3.42398554 100.87901,1.41873898 C77.9631105,6.26146349 59.3690093,22.9572536 52.0959621,45.2214219 C33.8436494,48.9644867 18.0901721,60.392749 8.86672513,76.5818033 C-5.443491,101.182962 -2.19544431,132.215255 16.8986662,153.320094 C11.0060865,170.990656 13.0197283,190.343991 22.4238231,206.422991 C36.5975553,231.072344 65.0680342,243.746566 92.8695738,237.783372 C105.235639,251.708249 123.001113,259.630942 141.623968,259.52692 C170.105359,259.552169 195.337611,241.165718 204.037777,214.045661 C222.28734,210.296356 238.038489,198.869783 247.267014,182.68528 C261.404453,158.127515 258.142494,127.262775 239.183914,106.202783 L239.183914,106.202783 Z M141.623968,242.541207 C130.255682,242.559177 119.243876,238.574642 110.519381,231.286197 L112.054146,230.416496 L163.724595,200.590881 C166.340648,199.056444 167.954321,196.256818 167.970781,193.224005 L167.970781,120.373788 L189.815614,133.010026 C190.034132,133.121423 190.186235,133.330564 190.224885,133.572774 L190.224885,193.940229 C190.168603,220.758427 168.442166,242.484864 141.623968,242.541207 Z M37.1575749,197.93062 C31.456498,188.086359 29.4094818,176.546984 31.3766237,165.342426 L32.9113895,166.263285 L84.6329973,196.088901 C87.2389349,197.618207 90.4682717,197.618207 93.0742093,196.088901 L156.255402,159.663793 L156.255402,184.885111 C156.243557,185.149771 156.111725,185.394602 155.89729,185.550176 L103.561776,215.733903 C80.3054953,229.131632 50.5924954,221.165435 37.1575749,197.93062 Z M23.5493181,85.3811273 C29.2899861,75.4733097 38.3511911,67.9162648 49.1287482,64.0478825 L49.1287482,125.438515 C49.0891492,128.459425 50.6965386,131.262556 53.3237748,132.754232 L116.198014,169.025864 L94.3531808,181.662102 C94.1132325,181.789434 93.8257461,181.789434 93.5857979,181.662102 L41.3526015,151.529534 C18.1419426,138.076098 10.1817681,108.385562 23.5493181,85.125333 L23.5493181,85.3811273 Z M203.0146,127.075598 L139.935725,90.4458545 L161.7294,77.8607748 C161.969348,77.7334434 162.256834,77.7334434 162.496783,77.8607748 L214.729979,108.044502 C231.032329,117.451747 240.437294,135.426109 238.871504,154.182739 C237.305714,172.939368 225.050719,189.105572 207.414262,195.67963 L207.414262,134.288998 C207.322521,131.276867 205.650697,128.535853 203.0146,127.075598 Z M224.757116,94.3850867 L223.22235,93.4642272 L171.60306,63.3828173 C168.981293,61.8443751 165.732456,61.8443751 163.110689,63.3828173 L99.9806554,99.8079259 L99.9806554,74.5866077 C99.9533004,74.3254088 100.071095,74.0701869 100.287609,73.9215426 L152.520805,43.7889738 C168.863098,34.3743518 189.174256,35.2529043 204.642579,46.0434841 C220.110903,56.8340638 227.949269,75.5923959 224.757116,94.1804513 L224.757116,94.3850867 Z M88.0606409,139.097931 L66.2158076,126.512851 C65.9950399,126.379091 65.8450965,126.154176 65.8065367,125.898945 L65.8065367,65.684966 C65.8314495,46.8285367 76.7500605,29.6846032 93.8270852,21.6883055 C110.90411,13.6920079 131.063833,16.2835462 145.5632,28.338998 L144.028434,29.2086986 L92.3579852,59.0343142 C89.7419327,60.5687513 88.1282597,63.3683767 88.1117998,66.4011901 L88.0606409,139.097931 Z M99.9294965,113.5185 L128.06687,97.3011417 L156.255402,113.5185 L156.255402,145.953218 L128.169187,162.170577 L99.9806554,145.953218 L99.9294965,113.5185 Z"
+	},
+	anthropic: {
+		viewBox: "0 0 24 24",
+		d: "M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"
+	},
+	gemini: {
+		viewBox: "0 0 24 24",
+		d: "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"
+	},
+	x: {
+		viewBox: "0 0 24 24",
+		d: "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z"
+	},
+	baidu: {
+		viewBox: "0 0 24 24",
+		d: "M9.154 0C7.71 0 6.54 1.658 6.54 3.707c0 2.051 1.171 3.71 2.615 3.71 1.446 0 2.614-1.659 2.614-3.71C11.768 1.658 10.6 0 9.154 0zm7.025.594C14.86.58 13.347 2.589 13.2 3.927c-.187 1.745.25 3.487 2.179 3.735 1.933.25 3.175-1.806 3.422-3.364.252-1.555-.995-3.364-2.362-3.674a1.218 1.218 0 0 0-.261-.03zM3.582 5.535a2.811 2.811 0 0 0-.156.008c-2.118.19-2.428 3.24-2.428 3.24-.287 1.41.686 4.425 3.297 3.864 2.617-.561 2.262-3.68 2.183-4.362-.125-1.018-1.292-2.773-2.896-2.75zm16.534 1.753c-2.308 0-2.617 2.119-2.617 3.616 0 1.43.121 3.425 2.988 3.362 2.867-.063 2.553-3.238 2.553-3.988 0-.745-.62-2.99-2.924-2.99zm-8.264 2.478c-1.424.014-2.708.925-3.323 1.947-1.118 1.868-2.863 3.05-3.112 3.363-.25.309-3.61 2.116-2.864 5.42.746 3.301 3.365 3.237 3.365 3.237s1.93.19 4.171-.31c2.24-.495 4.17.123 4.17.123s5.233 1.748 6.665-1.616c1.43-3.364-.808-5.109-.808-5.109s-2.99-2.306-4.736-4.798c-1.072-1.665-2.348-2.268-3.528-2.257zm-2.234 3.84l1.542.024v8.197H7.758c-1.47-.291-2.055-1.292-2.13-1.462-.072-.173-.488-.976-.268-2.343.635-2.049 2.447-2.196 2.447-2.196h1.81zm3.964 2.39v3.881c.096.413.612.488.612.488h1.614v-4.343h1.689v5.782h-3.915c-1.517-.39-1.59-1.465-1.59-1.465v-4.317zm-5.458 1.147c-.66.197-.978.708-1.05.928-.076.22-.247.78-.1 1.269.294 1.095 1.248 1.144 1.248 1.144h1.37v-3.34z"
+	},
+	github: {
+		viewBox: "0 0 24 24",
+		d: "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
+	},
+	cloudflare: {
+		viewBox: "0 0 24 24",
+		d: "M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"
+	},
+	google: {
+		viewBox: "0 0 24 24",
+		d: "M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"
+	},
+	alibabacloud: {
+		viewBox: "0 0 24 24",
+		d: "M3.996 4.517h5.291L8.01 6.324 4.153 7.506a1.668 1.668 0 0 0-1.165 1.601v5.786a1.668 1.668 0 0 0 1.165 1.6l3.857 1.183 1.277 1.807H3.996A3.996 3.996 0 0 1 0 15.487V8.513a3.996 3.996 0 0 1 3.996-3.996m16.008 0h-5.291l1.277 1.807 3.857 1.182c.715.227 1.17.889 1.165 1.601v5.786a1.668 1.668 0 0 1-1.165 1.6l-3.857 1.183-1.277 1.807h5.291A3.996 3.996 0 0 0 24 15.487V8.513a3.996 3.996 0 0 0-3.996-3.996m-4.007 8.345H8.002v-1.804h7.995Z"
+	}
+};
+function brandSvg(id, color) {
+	const brand = BRAND_PATHS[id];
+	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${brand.viewBox}" fill="${color}"><path d="${brand.d}"/></svg>`;
+}
+// src/shared/widget.ts
+var TONE_COLOR = {
+	success: "success",
+	warning: "warning",
+	danger: "error",
+	accent: "accent",
+	muted: "secondary"
+};
+function wColor(tone) {
+	return TONE_COLOR[tone];
+}
+function widgets(build) {
+	return {
+		small: build("small"),
+		medium: build("medium"),
+		large: build("large")
+	};
+}
+function wText(text, props = {}) {
+	return h("Text", {
+		text,
+		maxLines: 1,
+		...props
+	});
+}
+function wIcon(svg, size = 14, color) {
+	return h("Icon", {
+		svg,
+		size,
+		...color ? { color } : {}
+	});
+}
+function wHeader(svg, title, trailing, color) {
+	return h("Row", {
+		gap: 6,
+		alignItems: "center"
+	}, wIcon(svg, 14, color), wText(title, {
+		fontSize: 13,
+		fontWeight: 600
+	}), h("Spacer"), trailing ?? null);
+}
+function wNote(header, message, detail) {
+	return h("Column", { gap: 6 }, header, h("Spacer"), wText(message, {
+		fontSize: 13,
+		fontWeight: 600,
+		maxLines: 2
+	}), detail ? wText(detail, {
+		fontSize: 11,
+		color: "secondary",
+		maxLines: 3
+	}) : null, h("Spacer"));
+}
+function wRing(used, color, size) {
+	const value = Math.max(0, Math.min(100, used));
+	return h("Chart", {
+		type: "pie",
+		width: size,
+		height: size,
+		innerRadius: .72,
+		data: [{
+			value: Math.max(value, .001),
+			color
+		}, {
+			value: Math.max(100 - value, .001),
+			color: "#8080803d"
+		}]
+	});
+}
+function wBar(label, value, fraction, color) {
+	return h("Column", { gap: 4 }, h("Row", { gap: 6 }, wText(label, { fontSize: 12 }), h("Spacer"), wText(value, {
+		fontSize: 12,
+		fontWeight: 600
+	})), h("Progress", {
+		value: Math.max(0, Math.min(1, fraction)),
+		color
+	}));
+}
+// src/views.ts
+var LOOK = {
+	dark: "ethereal",
+	light: "catppuccin-latte"
+};
+var BUILTIN_BRANDS = {
+	claude: "anthropic",
+	codex: "openai",
+	gemini: "gemini",
+	grok: "x"
+};
+var RELAY_ICONS = {
+	sub2api: "links",
+	newapi: "server",
+	openrouter: "route",
+	generic: "globe"
+};
+var VISIBLE_WINDOWS = 3;
+var MARK = iconSvg("speed");
+var BRAND = "#8b5cf6";
+function hint(id, lang) {
+	switch (id) {
+		case "claude": return t(lang, "运行 claude 登录，或在设置中配置凭据", "Sign in with claude or configure credentials in settings");
+		case "codex": return t(lang, "运行 codex login 后刷新", "Run codex login, then refresh");
+		case "gemini": return t(lang, "运行 gemini 并登录后刷新", "Sign in with gemini, then refresh");
+		case "grok": return t(lang, "运行 grok 并登录后刷新", "Sign in with grok, then refresh");
+	}
+}
+function relayHint(type, lang) {
+	switch (type) {
+		case "sub2api": return t(lang, "GET /v1/usage · 支持订阅、配额、速率限制与钱包余额", "GET /v1/usage · subscriptions, quotas & balance");
+		case "newapi": return t(lang, "自动兼容系统令牌（填用户 ID）与订阅套餐令牌", "Supports system tokens (User ID) & API keys");
+		case "openrouter": return t(lang, "默认 https://openrouter.ai/api/v1/key · 自动解析额度与积分", "Reads OpenRouter key limits and credits");
+		case "generic": return t(lang, "GET /v1/usage · 解析 remaining / quota / balance 字段", "GET /v1/usage · parses remaining / quota / balance fields");
+	}
+}
+function providerIcon(item, size, muted = false) {
+	if (item.kind === "builtin") {
+		const brand = BUILTIN_BRANDS[item.id];
+		return h("Icon", {
+			svg: brandSvg(brand, "currentColor"),
+			width: size,
+			height: size,
+			...muted ? { textColor: "textMuted" } : {}
+		});
+	}
+	const icon = RELAY_ICONS[item.relayType ?? "generic"];
+	return Icon(icon, size, muted ? "textMuted" : void 0);
+}
+function spanLabel(span, lang) {
+	const hours = Math.round(span / 36e5);
+	if (hours < 24) return t(lang, `${hours} 小时`, hours === 1 ? "1 hour" : `${hours} hours`);
+	const days = Math.round(hours / 24);
+	return t(lang, `${days} 天`, days === 1 ? "1 day" : `${days} days`);
+}
+function localizedWindowName(name, lang) {
+	switch (name) {
+		case "Code review": return t(lang, "代码审查", "Code review");
+		case "OAuth apps": return t(lang, "OAuth 应用", "OAuth apps");
+		case "Quota": return t(lang, "配额", "Quota");
+		case "Subscription": return t(lang, "订阅", "Subscription");
+		case "Credits": return t(lang, "积分", "Credits");
+		case "Limit": return t(lang, "限额", "Limit");
+		case "Token": return t(lang, "令牌", "Token");
+		default: return name;
+	}
+}
+function windowLabel(window, lang) {
+	return [window.span ? spanLabel(window.span, lang) : "", window.name ? localizedWindowName(window.name, lang) : ""].filter(Boolean).join(" · ") || t(lang, "本期", "Period");
+}
+function level(used) {
+	return used >= 90 ? "danger" : used >= 75 ? "warning" : "accent";
+}
+var pct = (used) => `${Math.round(used)}%`;
+function elapsed(window) {
+	if (!window.span || !window.resetsAt) return null;
+	return Math.max(0, Math.min(100, 100 - (window.resetsAt - Date.now()) / window.span * 100));
+}
+function ahead(window) {
+	const passed = elapsed(window);
+	return passed !== null && window.used > passed + 5;
+}
+function resetText(window, lang) {
+	return window.resetsAt ? t(lang, `${when(window.resetsAt, lang)} 重置`, `Resets ${when(window.resetsAt, lang)}`) : "";
+}
+function byUse(windows) {
+	return windows.toSorted((a, b) => b.used - a.used);
+}
+function peakOf(item) {
+	return Math.max(0, ...item.windows.map((window) => window.used));
+}
+function hasMetrics(item) {
+	return item.windows.length > 0 || Boolean(item.extras?.length);
+}
+function summaryExtra(item) {
+	return item.extras?.find((extra) => extra.summary) ?? item.extras?.[0];
+}
+function connected() {
+	const active = items.filter((item) => item.kind === "relay" || hasMetrics(item));
+	const withWindows = active.filter((item) => item.windows.length > 0).toSorted((a, b) => peakOf(b) - peakOf(a));
+	const withoutWindows = active.filter((item) => item.windows.length === 0);
+	return [...withWindows, ...withoutWindows];
+}
+function stale(item) {
+	return item.status !== "ok" || freshness(item.updatedAt ?? 0, 3e5, "en").stale;
+}
+function urlOf(item) {
+	if (item.url) return item.url;
+	if (item.kind === "builtin") return USAGE_URLS[item.id];
+}
+function extraLabel(extra, lang) {
+	return lang === "zh" ? extra.labelZh : extra.labelEn;
+}
+function verdict(lang) {
+	const fresh = currentItems();
+	const peak = fresh.flatMap((item) => item.windows.map((window) => ({
+		item,
+		window
+	}))).sort((a, b) => b.window.used - a.window.used)[0];
+	if (peak) {
+		const { item, window } = peak;
+		const tone = level(window.used);
+		const pace = ahead(window) ? t(lang, " · 用得偏快", " · ahead of pace") : "";
+		return {
+			text: `${item.name} ${windowLabel(window, lang)} ${t(lang, "已用", "at")} ${pct(window.used)}${pace}`,
+			tone: tone === "accent" ? pace ? "warning" : "muted" : tone
+		};
+	}
+	const balanceItem = fresh.find((item) => summaryExtra(item));
+	if (balanceItem) {
+		const extra = summaryExtra(balanceItem);
+		return {
+			text: `${balanceItem.name} ${extraLabel(extra, lang)} ${extra.value}`,
+			tone: "muted"
+		};
+	}
+	if (loading || items.some((item) => item.status === "loading")) return { text: t(lang, "正在读取用量…", "Reading usage…") };
+	return connected().some(hasMetrics) ? {
+		text: t(lang, "用量未更新", "Usage not updated"),
+		tone: "warning"
+	} : { text: t(lang, "尚未连接任何服务", "No services connected") };
+}
+function trend(item, window) {
+	const samples = history[windowKey(item.id, window)] ?? [];
+	if (samples.length < 2) return null;
+	return h("Chart", {
+		type: "line",
+		xKind: "time",
+		width: 56,
+		height: 14,
+		axes: false,
+		grid: false,
+		hover: false,
+		appear: false,
+		strokeWidth: 1.25,
+		yDomain: [0, 100],
+		series: [{
+			name: "7d",
+			color: "textMuted",
+			points: samples.map((s) => ({
+				x: s.t,
+				y: s.used
+			}))
+		}],
+		tooltip: "7 days"
+	});
+}
+function windowTooltip(item, window, lang) {
+	const parts = [];
+	if (window.detail) parts.push(window.detail);
+	const fc = forecastWindow(item.id, window);
+	if (fc?.runsOutAt) parts.push(t(lang, `按当前速度预计 ${when(fc.runsOutAt, lang)} 用完`, `At current pace, runs out ${when(fc.runsOutAt, lang)}`));
+	if (window.resetsAt) parts.push(t(lang, `重置时间：${new Date(window.resetsAt).toLocaleString()}`, `Resets: ${new Date(window.resetsAt).toLocaleString()}`));
+	return parts.length ? parts.join(" · ") : void 0;
+}
+function windowRow(item, window, lang) {
+	const tone = stale(item) ? "muted" : level(window.used);
+	const tip = windowTooltip(item, window, lang);
+	const fc = forecastWindow(item.id, window);
+	const isAhead = ahead(window) || Boolean(fc?.runsOutAt);
+	return h("Column", {
+		tw: "px-4 py-1.5 gap-1.5",
+		...tip ? { tooltip: tip } : {}
+	}, h("Row", { tw: "items-center gap-2 min-w-0" }, T(windowLabel(window, lang), { tw: "flex-1 min-w-0 text-[12px] truncate" }), window.detail ? T(window.detail, { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null, isAhead ? T(t(lang, "偏快", "Ahead"), {
+		tw: "text-[11px] font-medium text-warning shrink-0",
+		tooltip: fc?.runsOutAt ? t(lang, `按当前速度预计 ${when(fc.runsOutAt, lang)} 用完`, `Projected to run out ${when(fc.runsOutAt, lang)}`) : t(lang, "用量快于时间进度", "Using faster than time passes")
+	}) : null, trend(item, window), window.resetsAt ? h("Row", {
+		tw: "items-center gap-1 shrink-0",
+		tooltip: resetText(window, lang)
+	}, Icon("timer", 11, "textMuted"), T(when(window.resetsAt, lang), { tw: "text-[11px] text-textMuted tabular-nums" })) : null, T(pct(window.used), { tw: "w-[40px] text-right text-[12px] font-semibold tabular-nums shrink-0" })), usageBar(window.used, tone, elapsed(window)));
+}
+function extraRow(item, extra, lang) {
+	if (extra.used !== void 0) {
+		const tone = stale(item) ? "muted" : level(extra.used);
+		return h("Column", {
+			key: `${item.id}:${extra.id}`,
+			tw: "px-4 py-1.5 gap-1.5"
+		}, h("Row", { tw: "items-center gap-2 min-w-0" }, T(extraLabel(extra, lang), { tw: "flex-1 min-w-0 text-[12px] truncate" }), T(extra.value, { tw: "text-[11px] font-semibold tabular-nums shrink-0" })), usageBar(extra.used, tone, null));
+	}
+	return h("Row", {
+		key: `${item.id}:${extra.id}`,
+		tw: "items-center gap-2 px-4 py-1 min-w-0"
+	}, T(extraLabel(extra, lang), { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }), T(extra.value, { tw: `text-[12px] tabular-nums shrink-0 ${extra.tone === "muted" ? "text-textMuted" : "font-semibold"}` }));
+}
+function providerHeader(item, lang) {
+	const url = urlOf(item);
+	const typeTag = item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : void 0;
+	const subLabel = item.plan ?? (typeTag && typeTag.toLowerCase() !== item.name.toLowerCase() ? typeTag : void 0);
+	const errorBadge = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}` : item.error ?? t(lang, "获取失败", "Fetch failed"), {
+		tw: "flex-1 min-w-0 text-right text-[11px] text-warning truncate",
+		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : item.error
+	}) : item.status === "loading" && !hasMetrics(item) ? T(t(lang, "读取中…", "Reading…"), { tw: "flex-1 min-w-0 text-right text-[11px] text-textMuted" }) : h("Spacer");
+	const lead = h(url ? "ButtonBase" : "Row", {
+		key: `${item.id}:head`,
+		label: item.name,
+		fontWeight: 400,
+		tw: `flex-row flex-1 min-w-0 items-center gap-2.5 px-4 py-2 ${url ? "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed" : ""}`,
+		...url ? {
+			tooltip: item.kind === "relay" ? t(lang, `打开 ${item.url}`, `Open ${item.url}`) : t(lang, "打开配额页", "Open usage page"),
+			onClick: () => $metrix.openURL(url)
+		} : {}
+	}, providerIcon(item, 16), T(item.name, { tw: "text-[13px] font-semibold shrink-0" }), subLabel ? T(subLabel, { tw: "text-[11px] text-textMuted truncate shrink-0" }) : null, errorBadge);
+	if (item.kind !== "relay" || !item.relayId) return lead;
+	const relayId = item.relayId;
+	return h("Row", {
+		key: item.id,
+		tw: "items-center pr-2 min-w-0"
+	}, lead, iconButton("edit", () => openEditRelay(relayId), { tooltip: t(lang, `编辑 ${item.name}`, `Edit ${item.name}`) }));
+}
+function providerBlock(item, lang) {
+	const windows = byUse(item.windows);
+	const hidden = windows.slice(VISIBLE_WINDOWS);
+	const extras = item.extras ?? [];
+	return [
+		providerHeader(item, lang),
+		...windows.slice(0, VISIBLE_WINDOWS).map((window) => windowRow(item, window, lang)),
+		hidden.length ? T(t(lang, `另 ${hidden.length} 项 ≤ ${pct(hidden[0].used)}`, `${hidden.length} more ≤ ${pct(hidden[0].used)}`), { tw: "px-4 pt-0.5 text-[11px] text-textMuted" }) : null,
+		...extras.map((extra) => extraRow(item, extra, lang))
+	].filter((node) => node !== null);
+}
+function unconnectedRow(item, lang) {
+	const builtinId = item.id;
+	const message = item.status === "loading" ? t(lang, "读取中…", "Reading…") : item.status === "error" ? item.error ?? t(lang, "获取失败", "Fetch failed") : hint(builtinId, lang);
+	return h("Row", {
+		key: item.id,
+		tw: "items-center gap-3 px-4 py-1.5 min-w-0",
+		tooltip: hint(builtinId, lang)
+	}, providerIcon(item, 14, true), T(item.name, { tw: "text-[12px] text-textMuted w-[64px] shrink-0" }), T(message, { tw: `flex-1 min-w-0 text-[11px] truncate ${item.status === "error" ? "text-warning" : "text-textMuted"}` }));
+}
+function fieldBlock(label, control, helper) {
+	return h("Column", { tw: "gap-1 min-w-0" }, T(label, { tw: "text-[11px] font-medium text-textMuted" }), control, helper ? T(helper, {
+		tw: "text-[11px] text-textMuted leading-snug",
+		wrap: true
+	}) : null);
+}
+function renderRelayForm(lang) {
+	const draft = formDraft;
+	const busy = formPhase === "submitting";
+	const isEditing = Boolean(draft.editingId);
+	const isNewApi = draft.type === "newapi";
+	const isOpenRouter = draft.type === "openrouter";
+	const previewBase = normalizeRelayUrl(draft.baseUrl, draft.type)?.baseUrl ?? (isOpenRouter ? "https://openrouter.ai" : "{baseUrl}");
+	const previewPath = normalizeRelayPath(draft.path, draft.type);
+	const submit = () => {
+		submitRelayForm(lang);
+	};
+	const tokenLabel = isNewApi ? t(lang, "访问令牌 / API Key", "Access token / API key") : "API Key";
+	const tokenPlaceholder = draft.hasSavedToken ? t(lang, "留空保持已保存的密钥", "Leave blank to keep saved key") : isNewApi ? t(lang, "系统令牌或 sk-...", "System token or sk-...") : isOpenRouter ? "sk-or-v1-..." : "sk-...";
+	return panel(380, (isNewApi ? 475 : 425) + (formError ? 32 : 0), LOOK, [
+		topbar(isEditing ? t(lang, "编辑中转站", "Edit relay") : t(lang, "添加中转站", "Add relay"), { text: relayHint(draft.type, lang) }, [], [iconButton("back", closeRelayForm, {
+			tooltip: t(lang, "返回", "Back"),
+			disabled: busy
+		})]),
+		h("Scroll", { tw: "flex-1 min-h-0" }, h("Column", { tw: "px-4 pb-3 gap-3 min-w-0" }, fieldBlock(t(lang, "类型", "Type"), h("Segmented", {
+			key: "relay-type",
+			items: RELAY_TYPES.map((type) => ({
+				label: lang === "zh" && type === "generic" ? RELAY_META[type].zhLabel : RELAY_META[type].label,
+				value: type
+			})),
+			value: draft.type,
+			disabled: busy,
+			onChange: (value) => {
+				if (value === "sub2api" || value === "newapi" || value === "openrouter" || value === "generic") setRelayDraftType(value);
+			}
+		})), fieldBlock(t(lang, "中转站地址", "Base URL"), h("TextInput", {
+			key: "relay-base-url",
+			value: draft.baseUrl,
+			placeholder: isOpenRouter ? OPENROUTER_DEFAULT_BASE_URL : "https://api.example.com",
+			disabled: busy,
+			focus: !isEditing && !isOpenRouter,
+			onChange: (value) => updateRelayDraft({ baseUrl: value }),
+			onSubmit: submit
+		})), fieldBlock(tokenLabel, h("TextInput", {
+			key: "relay-token",
+			value: draft.token,
+			placeholder: tokenPlaceholder,
+			password: true,
+			disabled: busy,
+			focus: !isEditing && isOpenRouter,
+			onChange: (value) => updateRelayDraft({ token: value }),
+			onSubmit: submit
+		})), isNewApi ? fieldBlock(t(lang, "用户 ID（选填）", "User ID (optional)"), h("TextInput", {
+			key: "relay-user-id",
+			value: draft.userId,
+			placeholder: t(lang, "系统令牌填写 New-Api-User ID", "New-Api-User ID for system tokens"),
+			disabled: busy,
+			onChange: (value) => updateRelayDraft({ userId: value }),
+			onSubmit: submit
+		})) : null, fieldBlock(t(lang, "名称（选填）", "Name (optional)"), h("TextInput", {
+			key: "relay-name",
+			value: draft.name,
+			placeholder: t(lang, "留空自动识别站点名或域名", "Leave blank to auto-detect"),
+			disabled: busy,
+			onChange: (value) => updateRelayDraft({ name: value }),
+			onSubmit: submit
+		})), fieldBlock(t(lang, "查询路径", "Endpoint path"), h("TextInput", {
+			key: "relay-path",
+			value: draft.path,
+			placeholder: RELAY_META[draft.type].defaultPath,
+			disabled: busy,
+			onChange: (value) => updateRelayDraft({ path: value }),
+			onSubmit: submit
+		}), `GET ${previewBase}${previewPath}`), formError ? T(formError, {
+			tw: "text-[11px] text-danger leading-snug",
+			wrap: true
+		}) : null)),
+		divider(),
+		h("Row", { tw: "items-center gap-2 px-4 py-2.5 shrink-0" }, isEditing && draft.editingId ? draft.confirmDelete ? h("Button", {
+			key: "relay-confirm-delete",
+			textColor: "danger",
+			disabled: busy,
+			onClick: () => void deleteRelay(draft.editingId)
+		}, t(lang, "确认删除", "Confirm delete")) : h("Button", {
+			key: "relay-delete",
+			disabled: busy,
+			onClick: () => updateRelayDraft({ confirmDelete: true })
+		}, t(lang, "删除", "Delete")) : null, h("Spacer"), h("Button", {
+			key: "relay-cancel",
+			disabled: busy,
+			onClick: closeRelayForm
+		}, t(lang, "取消", "Cancel")), h("PrimaryButton", {
+			key: "relay-save",
+			disabled: busy,
+			onClick: submit
+		}, busy ? t(lang, "保存中…", "Saving…") : t(lang, "保存", "Save")))
+	], { shortcuts: { Escape: closeRelayForm } });
+}
+function renderPanel(lang) {
+	if (formPhase !== "closed" && formDraft) return renderRelayForm(lang);
+	const shown = connected();
+	const rest = items.filter((item) => item.kind === "builtin" && !hasMetrics(item));
+	const windowRows = shown.reduce((sum, item) => sum + Math.min(VISIBLE_WINDOWS, item.windows.length) + (item.windows.length > VISIBLE_WINDOWS ? .5 : 0) + (item.extras?.reduce((acc, extra) => acc + (extra.used !== void 0 ? 1 : .55), 0) ?? 0), 0);
+	const height = 68 + shown.length * 46 + windowRows * 42 + (rest.length ? 32 + rest.length * 30 : 0);
+	const blocks = shown.flatMap((item, index) => [index ? divider() : null, ...providerBlock(item, lang)]);
+	return panel(380, Math.min(560, Math.max(220, Math.round(height))), LOOK, [topbar(t(lang, "AI 用量", "AI usage"), verdict(lang), [iconButton("plus", openAddRelay, {
+		key: "add-relay",
+		tooltip: t(lang, "添加中转站", "Add relay")
+	}), iconButton("refresh", () => void refresh(), {
+		key: "refresh-all",
+		tooltip: updatedAt ? t(lang, `刷新 · 上次 ${when(updatedAt, lang)}`, `Refresh · last ${when(updatedAt, lang)}`) : t(lang, "刷新", "Refresh"),
+		disabled: loading
+	})]), h("Scroll", { tw: "flex-1 min-h-0" }, h("Column", { tw: "pb-3 gap-1" }, ...blocks, rest.length ? section(shown.length ? t(lang, "未连接", "Not connected") : t(lang, "连接方法", "How to connect")) : null, ...rest.map((item) => unconnectedRow(item, lang))))], { shortcuts: {
+		"CmdOrCtrl+R": () => void refresh(),
+		"CmdOrCtrl+N": openAddRelay
+	} });
+}
+function trayView(lang) {
+	const fresh = currentItems();
+	const hasWindowData = fresh.some((item) => item.windows.length > 0);
+	const balanceFallback = fresh.map((item) => summaryExtra(item)).find((extra) => Boolean(extra?.value));
+	const failed = items.filter((item) => item.status === "error" || hasMetrics(item) && freshness(item.updatedAt ?? 0, 3e5, lang).stale);
+	return {
+		title: loading && !updatedAt ? "…" : hasWindowData ? pct(maxUsed()) : balanceFallback ? balanceFallback.value : "—",
+		error: failed.length ? t(lang, `${failed.length} 家配额未更新`, `${failed.length} providers could not update`) : "",
+		tooltip: items.map((item) => {
+			const extra = summaryExtra(item);
+			const summary = item.windows.length ? `${pct(peakOf(item))} ${t(lang, "已用", "used")}` : extra ? `${extraLabel(extra, lang)} ${extra.value}` : "—";
+			const suffix = item.status === "error" ? t(lang, "（获取失败）", " (fetch failed)") : "";
+			return `${item.name}: ${summary}${suffix}`;
+		}).join("\n"),
+		menu: [
+			{
+				label: t(lang, "刷新", "Refresh"),
+				onClick: () => void refresh(),
+				disabled: loading
+			},
+			{
+				label: t(lang, "添加中转站", "Add relay"),
+				onClick: openAddRelay
+			},
+			{ separator: true },
+			...connected().filter((item) => Boolean(urlOf(item))).map((item) => ({
+				label: item.name,
+				onClick: () => $metrix.openURL(urlOf(item))
+			}))
+		]
+	};
+}
+function notchView(lang) {
+	const fresh = currentItems();
+	const pairs = fresh.flatMap((item) => item.windows.map((window) => ({
+		item,
+		window
+	}))).sort((a, b) => b.window.used - a.window.used);
+	const peak = pairs[0];
+	const balanceItem = !peak ? fresh.find((item) => summaryExtra(item)) : void 0;
+	const tone = peak ? level(peak.window.used) : "accent";
+	const textTone = tone === "accent" ? "text" : toneToken(tone);
+	let expanded;
+	if ($metrix.outputs?.().notch === "expanded") {
+		const shownPairs = pairs.slice(0, 4);
+		const balanceItems = fresh.filter((item) => !item.windows.length && summaryExtra(item)).slice(0, Math.max(0, 4 - shownPairs.length));
+		if (!shownPairs.length && !balanceItems.length) expanded = h("Column", {
+			padding: [14, 12],
+			fillWidth: true,
+			center: true
+		}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : t(lang, "尚未连接任何服务", "No services connected"), {
+			fontSize: 12,
+			textColor: "textMuted",
+			textAlign: "center"
+		}));
+		else expanded = h("Column", {
+			gap: 10,
+			padding: [10, 12],
+			fillWidth: true
+		}, ...shownPairs.map(({ item, window }) => h("Column", {
+			gap: 4,
+			fillWidth: true
+		}, h("Row", {
+			gap: 6,
+			alignItems: "center",
+			fillWidth: true
+		}, T(`${item.name} · ${windowLabel(window, lang)}`, {
+			fontSize: 12,
+			fontWeight: 500,
+			singleLine: true,
+			grow: 1,
+			minWidth: 0
+		}), T(pct(window.used), {
+			fontSize: 12,
+			fontWeight: 650,
+			fontFeatures: "tnum",
+			textColor: level(window.used) === "accent" ? "text" : toneToken(level(window.used)),
+			shrink: 0
+		})), usageBar(window.used, level(window.used), elapsed(window)))), ...balanceItems.map((item) => {
+			const extra = summaryExtra(item);
+			return h("Row", {
+				gap: 6,
+				alignItems: "center",
+				fillWidth: true
+			}, T(item.name, {
+				fontSize: 12,
+				fontWeight: 500,
+				grow: 1,
+				minWidth: 0,
+				singleLine: true
+			}), T(`${extraLabel(extra, lang)} ${extra.value}`, {
+				fontSize: 12,
+				fontWeight: 600,
+				fontFeatures: "tnum",
+				shrink: 0
+			}));
+		}));
+	}
+	const trailingText = peak ? pct(peak.window.used) : balanceItem ? summaryExtra(balanceItem).value : null;
+	return {
+		compact: {
+			leading: h("Icon", {
+				svg: iconSvg("speed"),
+				width: 15,
+				height: 15,
+				textColor: textTone
+			}),
+			trailing: trailingText ? T(trailingText, {
+				fontSize: 12,
+				fontWeight: 650,
+				fontFeatures: "tnum",
+				textColor: textTone
+			}) : null
+		},
+		minimal: h("Icon", {
+			svg: iconSvg("speed"),
+			width: 14,
+			height: 14,
+			textColor: textTone
+		}),
+		expanded,
+		activity: activeNotchActivity()
+	};
+}
+function widgetColor(item, used) {
+	return stale(item) ? "secondary" : wColor(level(used));
+}
+function valueColor(item, used) {
+	const color = widgetColor(item, used);
+	return color === "accent" ? "primary" : color;
+}
+function widgetPeak({ item, window }, lang) {
+	return h("Column", { gap: 6 }, h("Row", {
+		gap: 10,
+		alignItems: "center"
+	}, wRing(window.used, widgetColor(item, window.used), 52), h("Column", { gap: 1 }, wText(pct(window.used), {
+		fontSize: 22,
+		fontWeight: 700,
+		color: valueColor(item, window.used)
+	}), wText(item.name, {
+		fontSize: 11,
+		fontWeight: 500
+	}), wText(windowLabel(window, lang), {
+		fontSize: 11,
+		color: "secondary"
+	}))), window.resetsAt ? wText(resetText(window, lang), {
+		fontSize: 11,
+		color: "secondary"
+	}) : null, ahead(window) ? wText(t(lang, "用得快于时间进度", "Ahead of pace"), {
+		fontSize: 11,
+		fontWeight: 500,
+		color: "warning"
+	}) : null);
+}
+function widgetCell({ item, window }, lang, ring) {
+	return h("Column", {
+		gap: 3,
+		alignItems: "center"
+	}, wRing(window.used, widgetColor(item, window.used), ring), h("Column", { height: 2 }), wText(pct(window.used), {
+		fontSize: 16,
+		fontWeight: 700,
+		color: valueColor(item, window.used)
+	}), wText(item.name, {
+		fontSize: 11,
+		fontWeight: 500
+	}), wText(windowLabel(window, lang), {
+		fontSize: 10,
+		color: ahead(window) ? "warning" : "secondary"
+	}));
+}
+function widgetBalanceCell(item, lang) {
+	const extra = summaryExtra(item);
+	return h("Column", { gap: 2 }, wText(item.name, {
+		fontSize: 11,
+		fontWeight: 500
+	}), wText(extra.value, {
+		fontSize: 18,
+		fontWeight: 700,
+		color: stale(item) ? "secondary" : "primary"
+	}), wText(extraLabel(extra, lang), {
+		fontSize: 10,
+		color: "secondary"
+	}));
+}
+function widget(lang, family) {
+	const shownWithWindows = connected().filter((item) => item.windows.length > 0);
+	const shownBalances = connected().filter((item) => item.windows.length === 0 && Boolean(summaryExtra(item)));
+	const failed = items.some((item) => item.status === "error");
+	const header = wHeader(MARK, t(lang, "AI 用量", "AI Usage"), failed && family !== "small" ? wText(t(lang, "部分未更新", "Some not updated"), {
+		fontSize: 11,
+		color: "warning"
+	}) : null, BRAND);
+	if (!shownWithWindows.length && !shownBalances.length) return items.some((item) => item.status === "loading") ? wNote(header, t(lang, "正在读取用量…", "Reading usage…")) : wNote(header, t(lang, "尚未连接任何服务", "No services connected"), t(lang, "打开看板查看连接方法", "Open the dashboard to connect"));
+	if (!shownWithWindows.length) {
+		if (family === "small") return h("Column", { gap: 0 }, header, h("Spacer"), widgetBalanceCell(shownBalances[0], lang));
+		const maxItems = family === "medium" ? 3 : 6;
+		const cols = Math.min(family === "medium" ? 3 : 2, shownBalances.length);
+		return h("Column", { gap: 10 }, header, h("Spacer"), h("Grid", {
+			columns: Math.max(1, cols),
+			gap: 12,
+			alignItems: "start"
+		}, ...shownBalances.slice(0, maxItems).map((item) => widgetBalanceCell(item, lang))), h("Spacer"));
+	}
+	const pairs = shownWithWindows.flatMap((item) => item.windows.map((window) => ({
+		item,
+		window
+	}))).sort((a, b) => b.window.used - a.window.used);
+	if (family === "small") return h("Column", { gap: 0 }, header, h("Spacer"), widgetPeak(pairs[0], lang));
+	if (family === "medium") {
+		const top = pairs.slice(0, 4);
+		return h("Column", { gap: 0 }, header, h("Spacer"), h("Grid", {
+			columns: top.length,
+			gap: 12,
+			alignItems: "start"
+		}, ...top.map((pair) => top.length > 2 ? widgetCell(pair, lang, 44) : widgetPeak(pair, lang))), h("Spacer"));
+	}
+	const peaks = shownWithWindows.slice(0, 4).map((item) => ({
+		item,
+		window: byUse(item.windows)[0]
+	}));
+	const rest = pairs.filter((pair) => !peaks.some((peak) => peak.window === pair.window)).slice(0, 4);
+	const balanceRows = shownBalances.slice(0, Math.max(0, 4 - rest.length));
+	return h("Column", { gap: 12 }, header, h("Grid", {
+		columns: peaks.length,
+		gap: 12,
+		alignItems: "start"
+	}, ...peaks.map((pair) => widgetCell(pair, lang, peaks.length > 3 ? 52 : 64))), rest.length || balanceRows.length ? h("Divider") : null, ...rest.map(({ item, window }) => wBar(`${item.name} ${windowLabel(window, lang)}${window.resetsAt ? ` · ${resetText(window, lang)}` : ""}`, pct(window.used), window.used / 100, widgetColor(item, window.used))), ...balanceRows.map((item) => {
+		const extra = summaryExtra(item);
+		return h("Row", { gap: 6 }, wText(`${item.name} · ${extraLabel(extra, lang)}`, { fontSize: 12 }), h("Spacer"), wText(extra.value, {
+			fontSize: 12,
+			fontWeight: 600
+		}));
+	}), h("Spacer"));
+}
+function widgetView(lang) {
+	return widgets((family) => widget(lang, family));
+}
+// src/index.ts
+var STALE_MS = 3e5;
+var lastEnv;
+var lastFetch = 0;
+async function scheduled(env) {
+	lastEnv = env;
+	syncInputs(env.inputs);
+	await probeCapabilities();
+	await refresh();
+	lastFetch = Date.now();
+}
+function render(env) {
+	syncInputs(env.inputs);
+	const lang = langOf(env);
+	return {
+		tray: {
+			...trayView(lang),
+			icon: "ri:speed-up-line"
+		},
+		panel: renderPanel(lang),
+		widget: widgetView(lang),
+		notch: notchView(lang)
+	};
+}
+async function event(name, payload) {
+	if (name === "lifecycle" && payload?.type === "start") {
+		await initLanguage();
+		await probeCapabilities();
+	}
+	if (name === "system" && payload?.type === "notification.click") handleNotificationClick(payload.tag);
+	if (name === "lifecycle" && payload?.type === "expand" && lastEnv && Date.now() - lastFetch > STALE_MS) refresh();
+}
+var src_default = {
+	scheduled,
+	render,
+	event
+};
+export { src_default as default, event, render, scheduled };
+]]></script>
+</bar>

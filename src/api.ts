@@ -1,0 +1,623 @@
+import { errorText, fetchWithTimeout } from "./shared/kit.ts";
+import { loadRelay } from "./relay.ts";
+import {
+  DAY,
+  HOUR,
+  type BuiltinProviderId,
+  type ExtraMetric,
+  type ProviderUsage,
+  type RelayConfig,
+  type Window,
+} from "./types.ts";
+
+export type {
+  BuiltinProviderId,
+  ExtraMetric,
+  ProviderId,
+  ProviderUsage,
+  RelayConfig,
+  RelayType,
+  Status,
+  Window,
+} from "./types.ts";
+
+export interface BuiltinOptions {
+  claudeCredentials?: string;
+  codexAuth?: string;
+}
+
+type Credentials = {
+  access: string;
+  refresh?: string;
+  expiresAt?: number;
+  plan?: string;
+};
+
+type CachedCredentials = { source: string; value: Credentials };
+
+const CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
+const DEFAULT_CLAUDE_PATH = "~/.claude/.credentials.json";
+const DEFAULT_CODEX_PATH = "~/.codex/auth.json";
+
+const CLAUDE_PLANS: Record<string, string> = {
+  pro: "Pro",
+  max: "Max",
+  team: "Team",
+  enterprise: "Enterprise",
+};
+
+const CODEX_PLANS: Record<string, string> = {
+  free: "Free",
+  go: "Go",
+  plus: "Plus",
+  pro: "Pro",
+  prolite: "Pro Lite",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+export const BUILTIN_IDS: BuiltinProviderId[] = ["claude", "codex", "gemini", "grok"];
+
+export const NAMES: Record<BuiltinProviderId, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  gemini: "Gemini",
+  grok: "Grok",
+};
+
+export const USAGE_URLS: Record<BuiltinProviderId, string> = {
+  claude: "https://claude.ai/settings/usage",
+  codex: "https://chatgpt.com/settings/usage?tab=overview",
+  gemini: "https://gemini.google.com",
+  grok: "https://grok.com",
+};
+
+const PROVIDER_HINTS: Record<BuiltinProviderId, string> = {
+  claude: "运行 claude 登录或在设置中粘贴凭据",
+  codex: "运行 codex login",
+  gemini: "运行 gemini 登录",
+  grok: "运行 grok 登录",
+};
+
+let claudeCache: CachedCredentials | undefined;
+let codexCache: CachedCredentials | undefined;
+
+function asNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const n = typeof value === "string" ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? n : undefined;
+}
+
+function asTime(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return value < 10_000_000_000 ? value * 1000 : value;
+  }
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const n = Number(value);
+  if (Number.isFinite(n) && n > 0) return n < 10_000_000_000 ? n * 1000 : n;
+  const t = Date.parse(value);
+  return Number.isFinite(t) ? t : undefined;
+}
+
+function readText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function clampPct(value: number): number {
+  return Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
+}
+
+function formatCents(cents: number): string {
+  const dollars = cents / 100;
+  return `$${cents % 100 ? dollars.toFixed(2) : dollars.toFixed(0)}`;
+}
+
+function formatCodexPlan(raw: unknown): string | undefined {
+  const key = (readText(raw) ?? "").toLowerCase().replace(/^chatgpt_/, "");
+  if (!key) return undefined;
+  return (
+    CODEX_PLANS[key] ??
+    key
+      .split("_")
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ")
+  );
+}
+
+async function readFileText(path: string): Promise<string> {
+  if (typeof $metrix.readFile === "function") {
+    const text = await $metrix.readFile(path);
+    if (!text.trim()) throw new Error(`空文件：${path}`);
+    return text;
+  }
+  if ($metrix.files && typeof $metrix.files.read === "function") {
+    const bytes = await $metrix.files.read(path, { length: 1_048_576 });
+    if (!bytes.length) throw new Error(`空文件：${path}`);
+    return new TextDecoder().decode(bytes);
+  }
+  throw new Error(`ENOENT: ${path}`);
+}
+
+async function readJSONFile(path: string): Promise<Record<string, unknown>> {
+  const text = await readFileText(path);
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+async function requestJSON(
+  url: string,
+  init?: RequestInit,
+  rateLimitMessage?: string,
+): Promise<Record<string, unknown>> {
+  const response = await fetchWithTimeout(url, init, 15_000);
+  if (response.status === 429 && rateLimitMessage) {
+    throw new Error(rateLimitMessage);
+  }
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`HTTP ${response.status}${body ? `：${body.slice(0, 120)}` : ""}`);
+  }
+  return (await response.json()) as Record<string, unknown>;
+}
+
+function providerError(id: BuiltinProviderId, error: unknown): ProviderUsage {
+  const message = errorText(error);
+  const missing =
+    /ENOENT|空文件|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|未配置凭据/i.test(
+      message,
+    );
+  return {
+    id,
+    kind: "builtin",
+    name: NAMES[id],
+    url: USAGE_URLS[id],
+    status: missing ? "missing" : "error",
+    windows: [],
+    error: missing ? "尚未登录" : message,
+    hint: PROVIDER_HINTS[id],
+  };
+}
+
+function parseClaude(raw: string): Credentials | undefined {
+  const text = raw.trim();
+  if (!text) return undefined;
+  if (!text.startsWith("{")) return { access: text };
+  try {
+    const root = JSON.parse(text) as Record<string, unknown>;
+    const inner =
+      (root.claudeAiOauth as Record<string, unknown> | undefined) ??
+      (root.claudeAiOAuth as Record<string, unknown> | undefined) ??
+      root;
+    const access = readText(inner.accessToken) ?? readText(inner.access_token);
+    if (!access) return undefined;
+    const subType = readText(inner.subscriptionType)?.toLowerCase();
+    return {
+      access,
+      refresh: readText(inner.refreshToken) ?? readText(inner.refresh_token),
+      expiresAt: asTime(inner.expiresAt ?? inner.expires_at ?? inner.expiry_date),
+      plan: subType ? CLAUDE_PLANS[subType] : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function readClaudeRaw(credPath: string): Promise<string> {
+  // 1. Manual secret override (highest priority)
+  try {
+    const secret = $metrix.secret("claude");
+    if (secret && secret.trim()) return secret;
+  } catch {
+    // No manual override configured.
+  }
+
+  // 2. Local credentials file (~/.claude/.credentials.json or user-selected path)
+  if (credPath.trim()) {
+    try {
+      const fileText = await readFileText(credPath.trim());
+      if (fileText.trim()) return fileText;
+    } catch {
+      // Fall through to Keychain on macOS.
+    }
+  }
+
+  // 3. macOS Keychain automatic read (Claude Code-credentials)
+  if (typeof $metrix.readCredential === "function") {
+    let allowed = true;
+    if (typeof $metrix.caniuse === "function") {
+      try {
+        allowed = await $metrix.caniuse("readCredential");
+      } catch {
+        allowed = true;
+      }
+    }
+    if (allowed) {
+      const userName = $metrix.userName ?? "";
+      const candidates = /^[a-zA-Z0-9._-]+$/.test(userName)
+        ? [userName, "claude-code-user"]
+        : ["claude-code-user"];
+      for (const account of new Set(candidates)) {
+        try {
+          const item = await $metrix.readCredential("Claude Code-credentials", account);
+          if (item && item.trim()) return item;
+        } catch {
+          // Try next account candidate.
+        }
+      }
+    }
+  }
+
+  throw new Error("未配置凭据");
+}
+
+async function refreshClaude(cred: Credentials): Promise<Credentials> {
+  if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: cred.refresh,
+    client_id: CLAUDE_CLIENT_ID,
+  });
+  const data = await requestJSON("https://platform.claude.com/v1/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body,
+  });
+  const access = readText(data.access_token);
+  if (!access) throw new Error("凭据刷新失败");
+  return {
+    access,
+    refresh: readText(data.refresh_token) ?? cred.refresh,
+    expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1000,
+    plan: cred.plan,
+  };
+}
+
+async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage> {
+  const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+  let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
+  if (!cred) throw new Error("凭据格式无效");
+  if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
+    cred = await refreshClaude(cred);
+    claudeCache = { source: raw, value: cred };
+  }
+
+  const load = (access: string) =>
+    requestJSON(
+      "https://api.anthropic.com/api/oauth/usage",
+      {
+        headers: {
+          Authorization: `Bearer ${access}`,
+          "anthropic-beta": "oauth-2025-04-20",
+          Accept: "application/json",
+        },
+      },
+      "Anthropic 正在限流，请稍后重试",
+    );
+
+  let data: Record<string, unknown>;
+  try {
+    data = await load(cred.access);
+  } catch (error) {
+    if (!/HTTP 401/.test(errorText(error))) throw error;
+    if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+    cred = await refreshClaude(cred);
+    claudeCache = { source: raw, value: cred };
+    data = await load(cred.access);
+  }
+
+  const windows: Window[] = [];
+  const add = (key: string, span: number, name?: string) => {
+    const box = data[key] as Record<string, unknown> | undefined;
+    const used = asNumber(box?.utilization);
+    if (!box || used === undefined) return;
+    windows.push({ key, span, name, used: clampPct(used), resetsAt: asTime(box.resets_at) });
+  };
+  add("five_hour", 5 * HOUR);
+  add("seven_day", 7 * DAY);
+  add("seven_day_opus", 7 * DAY, "Opus");
+  add("seven_day_sonnet", 7 * DAY, "Sonnet");
+  add("seven_day_oauth_apps", 7 * DAY, "OAuth apps");
+
+  const extras: ExtraMetric[] = [];
+  const extraRaw = data.extra_usage as Record<string, unknown> | undefined;
+  const extraUsed = asNumber(extraRaw?.used_credits);
+  const extraLimit = asNumber(extraRaw?.monthly_limit);
+  if (
+    extraRaw?.is_enabled === true &&
+    extraUsed !== undefined &&
+    extraLimit !== undefined &&
+    extraLimit > 0
+  ) {
+    extras.push({
+      id: "extra-usage",
+      labelZh: "额外用量",
+      labelEn: "Extra usage",
+      used: clampPct((extraUsed / extraLimit) * 100),
+      value: `${formatCents(extraUsed)} / ${formatCents(extraLimit)}`,
+    });
+  }
+
+  if (!windows.length && !extras.length) throw new Error("Claude 未返回配额");
+  return {
+    id: "claude",
+    kind: "builtin",
+    name: NAMES.claude,
+    url: USAGE_URLS.claude,
+    status: "ok",
+    plan: cred.plan,
+    windows,
+    extras: extras.length ? extras : undefined,
+  };
+}
+
+async function refreshCodex(cred: Credentials): Promise<Credentials> {
+  if (!cred.refresh) throw new Error("Codex 登录已过期，运行 codex login");
+  const data = await requestJSON("https://auth.openai.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: CODEX_CLIENT_ID,
+      grant_type: "refresh_token",
+      refresh_token: cred.refresh,
+      scope: "openid profile email",
+    }),
+  });
+  const access = readText(data.access_token);
+  if (!access) throw new Error("Codex 刷新失败，运行 codex login");
+  return {
+    access,
+    refresh: readText(data.refresh_token) ?? cred.refresh,
+    expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1000,
+  };
+}
+
+function parseCodexRateLimit(rate: unknown, prefix: string, name?: string): Window[] {
+  if (!rate || typeof rate !== "object") return [];
+  const boxMap = rate as Record<string, unknown>;
+  const out: Window[] = [];
+  for (const slot of ["primary_window", "secondary_window"]) {
+    const box = boxMap[slot] as Record<string, unknown> | undefined;
+    const used = asNumber(box?.used_percent);
+    if (!box || used === undefined) continue;
+    const seconds = asNumber(box.limit_window_seconds) ?? 0;
+    const resetAfter = asNumber(box.reset_after_seconds);
+    out.push({
+      key: `${prefix}:${seconds || slot}`,
+      span: seconds > 0 ? seconds * 1000 : undefined,
+      name,
+      used: clampPct(used),
+      resetsAt:
+        asTime(box.reset_at) ??
+        (resetAfter !== undefined ? Date.now() + resetAfter * 1000 : undefined),
+    });
+  }
+  return out;
+}
+
+async function fetchCodex(options: BuiltinOptions = {}): Promise<ProviderUsage> {
+  const path = (options.codexAuth || DEFAULT_CODEX_PATH).trim() || DEFAULT_CODEX_PATH;
+  const file = await readJSONFile(path);
+  const tokens = (file.tokens ?? {}) as Record<string, unknown>;
+  const access = readText(tokens.access_token);
+  const account = readText(tokens.account_id);
+  if (!access) throw new Error("Codex 凭据不完整，运行 codex login");
+  const source = JSON.stringify(tokens);
+  let cred =
+    codexCache?.source === source
+      ? codexCache.value
+      : { access, refresh: readText(tokens.refresh_token) };
+
+  const load = async (token: string) => {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+    };
+    if (account) headers["ChatGPT-Account-Id"] = account;
+    return requestJSON(
+      "https://chatgpt.com/backend-api/wham/usage",
+      { headers },
+      "ChatGPT 正在限流，请稍后重试",
+    );
+  };
+
+  let data: Record<string, unknown>;
+  try {
+    data = await load(cred.access);
+  } catch (error) {
+    const message = errorText(error);
+    if (!/HTTP 401/.test(message)) {
+      if (/HTTP 403/.test(message)) throw new Error("Codex 登录已过期，运行 codex login");
+      throw error;
+    }
+    cred = await refreshCodex(cred);
+    codexCache = { source, value: cred };
+    data = await load(cred.access);
+  }
+
+  const windows: Window[] = [
+    ...parseCodexRateLimit(data.rate_limit, "main"),
+    ...parseCodexRateLimit(data.code_review_rate_limit, "review", "Code review"),
+  ];
+  if (Array.isArray(data.additional_rate_limits)) {
+    for (const raw of data.additional_rate_limits) {
+      if (!raw || typeof raw !== "object") continue;
+      const item = raw as Record<string, unknown>;
+      const limitName = readText(item.limit_name) ?? readText(item.metered_feature) ?? "Limit";
+      windows.push(...parseCodexRateLimit(item.rate_limit, `extra-${limitName}`, limitName));
+    }
+  }
+
+  const extras: ExtraMetric[] = [];
+  const credits = data.credits as Record<string, unknown> | undefined;
+  if (credits && typeof credits === "object") {
+    if (credits.unlimited === true) {
+      extras.push({
+        id: "credits",
+        labelZh: "积分",
+        labelEn: "Credits",
+        value: "∞",
+      });
+    } else {
+      const balance = asNumber(credits.balance);
+      if (credits.has_credits && balance !== undefined && balance > 0) {
+        extras.push({
+          id: "credits",
+          labelZh: "积分",
+          labelEn: "Credits",
+          value: balance.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+        });
+      }
+    }
+  }
+
+  if (!windows.length && !extras.length) throw new Error("Codex 未返回配额");
+  return {
+    id: "codex",
+    kind: "builtin",
+    name: NAMES.codex,
+    url: USAGE_URLS.codex,
+    status: "ok",
+    plan: formatCodexPlan(data.plan_type),
+    windows,
+    extras: extras.length ? extras : undefined,
+  };
+}
+
+async function fetchGemini(): Promise<ProviderUsage> {
+  const path = "~/.gemini/oauth_creds.json";
+  const file = await readJSONFile(path);
+  const access = readText(file.access_token);
+  if (!access) throw new Error("Gemini 凭据不完整，运行 gemini");
+  const expiry = asTime(file.expiry_date);
+  if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+
+  const headers = {
+    Authorization: `Bearer ${access}`,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  let project = readText(file.project_id);
+  let tier = "";
+  try {
+    const assist = await requestJSON(
+      "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      { method: "POST", headers, body: "{}" },
+    );
+    const projectValue = assist.cloudaicompanionProject;
+    if (typeof projectValue === "string") project = projectValue;
+    else if (projectValue && typeof projectValue === "object") {
+      project = readText((projectValue as Record<string, unknown>).id) ?? project;
+    }
+    const currentTier = assist.currentTier as Record<string, unknown> | undefined;
+    tier = readText(currentTier?.name) ?? readText(currentTier?.id) ?? "";
+  } catch {
+    // Quota may still be readable without the tier call.
+  }
+
+  const quota = await requestJSON(
+    "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
+    { method: "POST", headers, body: JSON.stringify(project ? { project } : {}) },
+  );
+  const buckets = Array.isArray(quota.buckets) ? quota.buckets : [];
+  const windows: Window[] = [];
+  for (const raw of buckets) {
+    const bucket = raw as Record<string, unknown>;
+    const remaining = asNumber(bucket.remainingFraction);
+    const model = readText(bucket.modelId);
+    if (remaining === undefined || !model) continue;
+    windows.push({
+      name: model.replace(/^gemini-/i, ""),
+      used: clampPct((1 - remaining) * 100),
+      resetsAt: asTime(bucket.resetTime),
+    });
+  }
+  if (!windows.length) throw new Error("Gemini 未返回配额");
+  windows.sort((a, b) => b.used - a.used);
+  return {
+    id: "gemini",
+    kind: "builtin",
+    name: NAMES.gemini,
+    url: USAGE_URLS.gemini,
+    status: "ok",
+    plan: tier || undefined,
+    windows,
+  };
+}
+
+async function fetchGrok(): Promise<ProviderUsage> {
+  const path = "~/.grok/auth.json";
+  const file = await readJSONFile(path);
+  let entry: Record<string, unknown> | undefined;
+  for (const [scope, value] of Object.entries(file)) {
+    if (!value || typeof value !== "object") continue;
+    const item = value as Record<string, unknown>;
+    if (!readText(item.key)) continue;
+    if (scope.startsWith("https://auth.x.ai") || scope.includes("/sign-in")) entry = item;
+  }
+  const access = readText(entry?.key);
+  if (!access) throw new Error("Grok 凭据不完整，运行 grok 登录");
+  const expiry = asTime(entry?.expires_at);
+  if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+
+  const data = await requestJSON("https://cli-chat-proxy.grok.com/v1/billing?format=credits", {
+    headers: {
+      Authorization: `Bearer ${access}`,
+      "X-XAI-Token-Auth": "xai-grok-cli",
+      Accept: "application/json",
+    },
+  });
+  const config = (data.config ?? {}) as Record<string, unknown>;
+  const used = asNumber(config.creditUsagePercent);
+  if (used === undefined) throw new Error("Grok 未返回配额");
+  const period = (config.currentPeriod ?? {}) as Record<string, unknown>;
+  const start = asTime(period.start);
+  const end = asTime(period.end) ?? asTime(config.billingPeriodEnd);
+  const plan = readText(config.subscriptionTier) ?? readText(data.subscriptionTier);
+  return {
+    id: "grok",
+    kind: "builtin",
+    name: NAMES.grok,
+    url: USAGE_URLS.grok,
+    status: "ok",
+    plan: plan ? String(plan).replace(/^grok/i, "Grok") : undefined,
+    windows: [
+      {
+        span: start && end && end > start ? end - start : undefined,
+        used: clampPct(used),
+        resetsAt: end,
+      },
+    ],
+  };
+}
+
+const FETCHERS: Record<BuiltinProviderId, (options?: BuiltinOptions) => Promise<ProviderUsage>> = {
+  claude: fetchClaude,
+  codex: fetchCodex,
+  gemini: fetchGemini,
+  grok: fetchGrok,
+};
+
+export async function loadProvider(
+  id: BuiltinProviderId,
+  options: BuiltinOptions = {},
+): Promise<ProviderUsage> {
+  try {
+    return await FETCHERS[id](options);
+  } catch (error) {
+    return providerError(id, error);
+  }
+}
+
+export async function loadAll(
+  options: BuiltinOptions = {},
+  relays: RelayConfig[] = [],
+  relayTokens: Record<string, string> = {},
+): Promise<ProviderUsage[]> {
+  return Promise.all([
+    ...BUILTIN_IDS.map((id) => loadProvider(id, options)),
+    ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "")),
+  ]);
+}

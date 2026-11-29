@@ -1,0 +1,24 @@
+{
+  "name": "aiusage-bar",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Monitor Claude Code, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in Metrix.Bar.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "vp build",
+    "check": "vp check",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "pretty-bytes": "7.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "vite-plus": "1.6.0"
+  },
+  "engines": {
+    "node": "^24.22.2"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

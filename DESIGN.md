@@ -1,0 +1,5 @@
+# AI Usage Design
+
+The tray shows the highest percentage from current quota samples, falling back to a configured relay balance when no percentage windows are active. The panel keeps built-in providers and custom relays visible in one compact view, orders percentage-based accounts by peak usage, and compares each quota with elapsed time in its reset window. The notch shows the tightest current window and briefly highlights projected run-outs. The widget puts the tightest current window first, or shows relay balances when only wallet-based relays are configured.
+
+A failed provider keeps its last sample with a stale marker. The optional alert fires once per reset window and opens the provider page when clicked. Claude reads an optional secret override, a credentials file, or macOS Keychain automatically. Codex, Gemini, and Grok use local CLI sessions. Custom relays (sub2api, new-api / one-api, OpenRouter, and generic endpoints) are managed in-panel with on-demand network permissions and system keychain token storage.
