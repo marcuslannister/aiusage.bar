@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.0" id="aiusage" title="AI Usage" version="0.2.0" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22%238b5cf6%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22%238b5cf6%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22%238b5cf6%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22%238b5cf6%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="glass" open-mode="flyout" widget="true" notch="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
+<bar protocol-version="0" min-app-version="0.4.0" id="aiusage" title="AI Usage" version="0.3.0" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22currentColor%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22currentColor%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="glass" open-mode="flyout" widget="true" notch="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
   <locale lang="zh-Hans" title="AI 用量" description="一屏查看 Claude、Codex、Gemini、Grok 及自定义 AI 中转站（sub2api、new-api/one-api、OpenRouter）的额度与余额。" />
   <permissions>
     <network origin="https://api.anthropic.com" />
@@ -34,6 +34,16 @@
     <input name="relayTokens" type="secret" label="Relay API Keys (managed)" help="Managed automatically when adding or editing custom relay providers in the panel.">
       <locale lang="zh-Hans" label="中转站密钥（自动管理）" help="在面板中添加或编辑自定义中转站时自动保存在系统钥匙串中，无需手动填写。" />
     </input>
+    <input name="displayMode" type="select" label="Display metric" default="used" help="Show used quota or remaining balance/quota across the panel, menu bar, notch, and widgets.">
+      <locale lang="zh-Hans" label="显示方式" help="在面板、菜单栏、刘海屏和小组件中优先显示已用用量或剩余余额。" />
+      <option value="used" label="Usage (used)"><locale lang="zh-Hans" label="用量（已用）" /></option>
+      <option value="remaining" label="Balance (remaining)"><locale lang="zh-Hans" label="余额（剩余）" /></option>
+    </input>
+    <input name="trayStyle" type="select" label="Menu bar style" default="rich" help="Rich shows each connected provider side by side with its icon and stacked 5h/7d values in the macOS menu bar (and provider name on Windows/Linux); Compact shows only the tightest value.">
+      <locale lang="zh-Hans" label="菜单栏样式" help="富信息在 macOS 菜单栏按服务依次横排图标与双周期（如 5h/7d）数值（Windows/Linux 附带服务简称）；极简仅显示最紧迫数值。" />
+      <option value="rich" label="Rich (per-provider icons &amp; values)"><locale lang="zh-Hans" label="富信息（图标与双周期数值）" /></option>
+      <option value="compact" label="Compact (value only)"><locale lang="zh-Hans" label="极简（仅数值）" /></option>
+    </input>
     <input name="threshold" type="integer" label="Reminder at %" default="90" help="Notify once per reset cycle when a window reaches this percentage; 0 turns it off.">
       <locale lang="zh-Hans" label="提醒阈值 %" help="任一窗口用量达到该百分比时提醒，每个重置周期一次，0 为关闭。" />
     </input>
@@ -43,7 +53,7 @@
   </inputs>
   <docs><![CDATA[AI Usage
 
-Monitor subscription quotas for Claude Code, Codex, Gemini, and Grok alongside custom AI relay balances and quotas in one compact panel, menu bar item, notch, and desktop widget.
+Monitor subscription quotas for Claude Code, Codex, Gemini, and Grok alongside custom AI relay balances and quotas in one compact panel, menu bar item, screen notch, and desktop widget.
 
 Built-in providers:
 - Claude: reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
@@ -51,7 +61,9 @@ Built-in providers:
 - Gemini: reads ~/.gemini/oauth_creds.json after signing in with gemini.
 - Grok: reads ~/.grok/auth.json after signing in with grok.
 
-Custom relays:
+Details, trends & custom relays:
+- Hover or click any provider to open its cascading detail popup (on Metrix.Bar 0.4.1+, or inline detail view on 0.4.0) with donut gauges, pace forecast, 100%→0% remaining trend vs. even pace, 35-day SQLite past periods, and every quota/extra metric.
+- Switch between Usage (used) and Balance (remaining) in settings, the panel header, or the tray menu.
 - Click + in the panel to add your own sub2api, new-api / one-api, OpenRouter, or generic relay endpoints.
 - Network permissions are requested per origin on demand and revoked automatically when a relay is removed.
 - Relay API keys are saved in the system credential store, never in plain localStorage.]]>
@@ -60,17 +72,19 @@ Custom relays:
 在一个紧凑的面板、菜单栏、刘海屏与桌面小组件中统一查看 Claude Code、Codex、Gemini、Grok 的订阅配额，以及自定义 AI 中转站的额度与余额。
 
 内置服务：
-- Claude：在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，也支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
+- Claude：在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
 - Codex：读取 ~/.codex/auth.json（可自定义路径），过期自动刷新，支持主限额、周限额、代码审查、附加限额与积分余额。
 - Gemini：读取 ~/.gemini/oauth_creds.json，需先运行 gemini 登录。
 - Grok：读取 ~/.grok/auth.json，需先运行 grok 登录。
 
-自定义中转站：
+详情趋势与自定义中转站：
+- 悬停或点击任意服务即可在旁弹出级联详情层（Metrix.Bar 0.4.1+，旧版自动回退页内详情），查看双圆环概览、耗尽预测、100%→0% 剩余趋势与均匀节奏对比图、本地 SQLite 35 天往期记录及全部限额明细。
+- 可在设置、面板顶栏或托盘菜单中自由切换显示「用量（已用）」或「余额（剩余）」。
 - 点击面板右上角「＋」即可添加自己的 sub2api、new-api / one-api、OpenRouter 或通用中转站。
 - 新增站点时按需弹窗申请对应域名的网络权限，删除站点时自动回收不再使用的域名权限。
 - 中转站 API Key 自动保存在系统钥匙串中，不以明文存入本地存储。]]></locale>
   </docs>
-  <script apis="app intl shell localStorage notification match-media auth"><![CDATA[// src/shared/lang.ts
+  <script apis="app clipboard intl shell localStorage notification match-media auth sqlite"><![CDATA[// src/shared/lang.ts
 var appLanguage = "en";
 async function initLanguage() {
 	if (await $metrix.caniuse?.("app.locale")) {
@@ -116,16 +130,75 @@ var ICON_NAMES = {
 	links: "ri:links-line",
 	globe: "ri:global-line",
 	coins: "ri:coins-line",
-	external: "ri:arrow-right-up-line"
+	external: "ri:arrow-right-up-line",
+	chevronRight: "ri:arrow-right-s-line",
+	alert: "ri:error-warning-line"
 };
-var SVG_BODIES = { speed: "<path fill=\"currentColor\" d=\"M20 13c0 2.21-.895 4.21-2.343 5.657l1.414 1.414A9.97 9.97 0 0 0 22 13c0-5.523-4.477-10-10-10S2 7.477 2 13a9.97 9.97 0 0 0 2.929 7.071l1.414-1.414A8 8 0 1 1 20 13m-4.707-4.707l-4.5 4.5l1.414 1.414l4.5-4.5z\"/>" };
+var SVG_BODIES = {
+	refresh: "<path fill=\"currentColor\" d=\"M5.463 4.433A9.96 9.96 0 0 1 12 2c5.523 0 10 4.477 10 10c0 2.136-.67 4.116-1.81 5.74L17 12h3A8 8 0 0 0 6.46 6.228zm13.074 15.134A9.96 9.96 0 0 1 12 22C6.477 22 2 17.523 2 12c0-2.136.67-4.116 1.81-5.74L7 12H4a8 8 0 0 0 13.54 5.772z\"/>",
+	plus: "<path fill=\"currentColor\" d=\"M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z\"/>",
+	clock: "<g transform=\"translate(0 1.4)\"><path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m1-8h4v2h-6V7h2z\"/></g>",
+	timer: "<path fill=\"currentColor\" d=\"m17.618 5.968l1.453-1.453l1.414 1.414l-1.453 1.453A9 9 0 1 1 12 4c2.125 0 4.078.736 5.618 1.968M12 20a7 7 0 1 0 0-14a7 7 0 0 0 0 14M11 8h2v6h-2zM8 1h8v2H8z\"/>",
+	external: "<path fill=\"currentColor\" d=\"m16.004 9.414l-8.607 8.607l-1.414-1.414L14.589 8H7.004V6h11v11h-2z\"/>",
+	back: "<path fill=\"currentColor\" d=\"m10.828 12l4.95 4.95l-1.414 1.415L8 12l6.364-6.364l1.414 1.414z\"/>",
+	chevronRight: "<path fill=\"currentColor\" d=\"m13.172 12l-4.95-4.95l1.414-1.413L16 12l-6.364 6.364l-1.414-1.415z\"/>",
+	alert: "<path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m-1-5h2v2h-2zm0-8h2v6h-2z\"/>",
+	edit: "<path fill=\"currentColor\" d=\"M6.414 15.89L16.556 5.748l-1.414-1.414L5 14.476v1.414zm.829 2H3v-4.243L14.435 2.212a1 1 0 0 1 1.414 0l2.829 2.829a1 1 0 0 1 0 1.414zM3 19.89h18v2H3z\"/>",
+	speed: "<path fill=\"currentColor\" d=\"M20 13c0 2.21-.895 4.21-2.343 5.657l1.414 1.414A9.97 9.97 0 0 0 22 13c0-5.523-4.477-10-10-10S2 7.477 2 13a9.97 9.97 0 0 0 2.929 7.071l1.414-1.414A8 8 0 1 1 20 13m-4.707-4.707l-4.5 4.5l1.414 1.414l4.5-4.5z\"/>",
+	relay: "<path fill=\"currentColor\" d=\"M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v4h16V6zm2 1h2v2H6zm-2 7h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2m0 2v4h16v-4zm2 1h2v2H6z\"/>",
+	server: "<path fill=\"currentColor\" d=\"M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v4h16V6zm2 1h2v2H6zm-2 7h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2m0 2v4h16v-4zm2 1h2v2H6z\"/>",
+	links: "<path fill=\"currentColor\" d=\"M18.364 15.536L16.95 14.12l1.414-1.414a5 5 0 0 0-7.071-7.071L9.878 7.05L8.464 5.636l1.414-1.414a7 7 0 0 1 9.9 9.9zm-2.829 2.828l-1.414 1.414a7 7 0 0 1-9.9-9.9l1.415-1.414L7.05 9.88l-1.414 1.414a5 5 0 0 0 7.071 7.071l1.414-1.414zm-.707-10.607l1.415 1.415l-7.072 7.07l-1.414-1.414z\"/>",
+	route: "<path fill=\"currentColor\" d=\"M4 15V8.5a4.5 4.5 0 0 1 9 0v7a2.5 2.5 0 1 0 5 0V8.83a3.001 3.001 0 1 1 2 0v6.67a4.5 4.5 0 1 1-9 0v-7a2.5 2.5 0 0 0-5 0V15h3l-4 5l-4-5zm15-8a1 1 0 1 0 0-2a1 1 0 0 0 0 2\"/>",
+	globe: "<path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m-2.29-2.333A17.9 17.9 0 0 1 8.027 13H4.062a8.01 8.01 0 0 0 5.648 6.667M10.03 13c.151 2.439.848 4.73 1.97 6.752A15.9 15.9 0 0 0 13.97 13zm9.908 0h-3.965a17.9 17.9 0 0 1-1.683 6.667A8.01 8.01 0 0 0 19.938 13M4.062 11h3.965A17.9 17.9 0 0 1 9.71 4.333A8.01 8.01 0 0 0 4.062 11m5.969 0h3.938A15.9 15.9 0 0 0 12 4.248A15.9 15.9 0 0 0 10.03 11m4.259-6.667A17.9 17.9 0 0 1 15.973 11h3.965a8.01 8.01 0 0 0-5.648-6.667\"/>"
+};
 // src/shared/format.ts
+var cachedTz;
+var cachedFormatter;
+function getFormatter() {
+	const tz = typeof $metrix !== "undefined" && typeof $metrix.timeZone === "string" ? $metrix.timeZone.trim() : "";
+	if (!tz) return null;
+	if (cachedFormatter !== void 0 && cachedTz === tz) return cachedFormatter;
+	cachedTz = tz;
+	try {
+		cachedFormatter = new Intl.DateTimeFormat("en-US", {
+			timeZone: tz,
+			year: "numeric",
+			month: "numeric",
+			day: "numeric",
+			hour: "2-digit",
+			minute: "2-digit",
+			hourCycle: "h23"
+		});
+	} catch {
+		cachedFormatter = null;
+	}
+	return cachedFormatter;
+}
+function zonedParts(ts) {
+	const date = new Date(ts);
+	const fmt = getFormatter();
+	if (fmt) try {
+		const map = {};
+		for (const part of fmt.formatToParts(date)) if (part.type !== "literal") map[part.type] = part.value;
+		if (map.year && map.month && map.day && map.hour && map.minute) return {
+			year: Number(map.year),
+			month: Number(map.month),
+			day: Number(map.day),
+			hour: map.hour === "24" ? "00" : map.hour.padStart(2, "0"),
+			minute: map.minute.padStart(2, "0")
+		};
+	} catch {}
+	return {
+		year: date.getFullYear(),
+		month: date.getMonth() + 1,
+		day: date.getDate(),
+		hour: String(date.getHours()).padStart(2, "0"),
+		minute: String(date.getMinutes()).padStart(2, "0")
+	};
+}
 function clock(ts) {
-	return new Date(ts).toLocaleTimeString("zh-CN", {
-		hour: "2-digit",
-		minute: "2-digit",
-		hour12: false
-	});
+	const p = zonedParts(ts);
+	return `${p.hour}:${p.minute}`;
 }
 function ago(ts, lang) {
 	if (!ts) return t(lang, "从未", "never");
@@ -163,10 +236,11 @@ var MONTHS = [
 	"Dec"
 ];
 function when(ts, lang) {
-	const date = new Date(ts);
-	const hm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-	if (date.toDateString() === (/* @__PURE__ */ new Date()).toDateString()) return hm;
-	return t(lang, `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`, `${MONTHS[date.getMonth()]} ${date.getDate()}, ${hm}`);
+	const p = zonedParts(ts);
+	const now = zonedParts(Date.now());
+	const hm = `${p.hour}:${p.minute}`;
+	if (p.year === now.year && p.month === now.month && p.day === now.day) return hm;
+	return t(lang, `${p.month}月${p.day}日 ${hm}`, `${MONTHS[Math.max(0, p.month - 1)]} ${p.day}, ${hm}`);
 }
 // src/shared/http.ts
 async function fetchWithTimeout(url, init = {}, timeoutMs = 12e3) {
@@ -224,8 +298,9 @@ function iconSvg(name) {
 	return SVG_OPEN + SVG_BODIES[name] + "</svg>";
 }
 function Icon(name, size = 14, color) {
+	const inline = SVG_BODIES[name];
 	return h("Icon", {
-		name: ICON_NAMES[name],
+		...inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] },
 		width: size,
 		height: size,
 		...color ? { textColor: color } : {}
@@ -261,18 +336,39 @@ function glass(interactive = false, style = "regular") {
 }
 function iconButton(name, onClick, options = {}) {
 	const size = Math.max(28, options.size ?? 28);
+	const iconSize = options.strong ? Math.min(18, Math.round(size * .54)) : 15;
+	const inline = SVG_BODIES[name];
+	const busy = Boolean(options.spin);
+	const disabled = Boolean(options.disabled) && !busy;
+	const iconNode = busy ? h("Icon", {
+		...inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] },
+		width: iconSize,
+		height: iconSize,
+		textColor: options.color ?? "textMuted",
+		keyframes: {
+			duration: 900,
+			repeat: -1,
+			ease: "linear",
+			frames: [{
+				at: 0,
+				rotate: 0
+			}, {
+				at: 1,
+				rotate: 360
+			}]
+		}
+	}) : Icon(name, iconSize, options.color ?? (options.strong ? void 0 : "textMuted"));
 	return h("ButtonBase", {
 		...options.key ? { key: options.key } : {},
 		width: size,
 		height: size,
 		center: true,
-		...options.strong ? { material: glass(true, "clear") } : {},
-		label: options.tooltip ?? name,
-		disabled: options.disabled ?? false,
+		label: options.label ?? options.tooltip ?? name,
+		disabled,
 		tooltip: options.tooltip,
-		tw: `${options.strong ? "rounded-xl" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${options.disabled ? "opacity-30" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
-		...options.disabled ? {} : { onClick }
-	}, Icon(name, options.strong ? Math.min(18, Math.round(size * .54)) : Math.min(16, Math.round(size * .5)), options.strong ? void 0 : "textMuted"));
+		tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${disabled || busy ? "" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+		...disabled || busy ? {} : { onClick }
+	}, iconNode);
 }
 var darkQuery;
 function prefersDark() {
@@ -286,9 +382,9 @@ function prefersDark() {
 function panel(width, height, look, children, extraProps = {}) {
 	const root = {
 		preferredWidth: width,
-		preferredHeight: height,
+		...height !== null ? { preferredHeight: height } : {},
 		safeArea: true,
-		material: glass(false, "clear"),
+		...look ? { material: glass(false, "clear") } : {},
 		tw: "size-full min-w-0 min-h-0 text-text",
 		...extraProps
 	};
@@ -298,20 +394,19 @@ function panel(width, height, look, children, extraProps = {}) {
 		tw: "size-full min-w-0 min-h-0"
 	}, ...children));
 }
-function topbar(title, status, actions = [], leading = []) {
-	return h("Row", { tw: "items-center gap-2 px-4 pt-3 pb-2 shrink-0" }, ...leading, h("Column", { tw: "flex-1 min-w-0 gap-0.5" }, T(title, { tw: "text-[15px] font-semibold leading-tight truncate" }), T(status.text, {
+function topbar(title, status, actions = [], leading = [], badge, titleLeading) {
+	const hasLeading = leading.some((item) => Boolean(item));
+	const hasActions = actions.some((item) => Boolean(item));
+	return h("Row", { tw: `items-center gap-2 pt-3 pb-2 shrink-0 ${hasLeading ? "pl-2.5" : "pl-4"} ${hasActions ? "pr-2.5" : "pr-4"}` }, ...leading, h("Column", { tw: "flex-1 min-w-0 gap-0.5" }, h("Row", { tw: "items-center gap-1.5 min-w-0" }, titleLeading ?? null, T(title, { tw: "text-[15px] font-semibold leading-tight truncate" }), badge ?? null), status?.text ? T(status.text, {
 		tw: `text-[12px] truncate ${toneText(status.tone ?? "muted")}`,
 		...status.tooltip ? { tooltip: status.tooltip } : {}
-	})), ...actions);
+	}) : null), ...actions);
 }
 function divider(inset = 16) {
 	return h("Column", {
 		tw: "h-px bg-border shrink-0",
 		margin: [0, inset]
 	});
-}
-function section(title, trailing) {
-	return h("Row", { tw: "items-center px-4 pt-3 pb-1 shrink-0" }, T(title, { tw: "flex-1 text-[11px] font-medium text-textMuted" }), trailing ?? null);
 }
 function usageBar(used, tone, elapsed = null) {
 	return h("Box", {
@@ -325,8 +420,8 @@ function usageBar(used, tone, elapsed = null) {
 		radius: 3,
 		widthPercent: 100,
 		background: "textMuted",
-		opacity: .2
-	}), h("Box", {
+		opacity: .18
+	}), used > 0 ? h("Box", {
 		absolute: true,
 		top: 0,
 		left: 0,
@@ -334,7 +429,7 @@ function usageBar(used, tone, elapsed = null) {
 		radius: 3,
 		widthPercent: Math.max(1.5, Math.min(100, used)),
 		background: toneToken(tone)
-	}), elapsed === null ? null : h("Box", {
+	}) : null, elapsed === null ? null : h("Box", {
 		absolute: true,
 		top: -2,
 		height: 10,
@@ -425,12 +520,12 @@ function asTime$1(value) {
 function readText$1(value) {
 	return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
-function clampPct$1(value) {
+function clampPct$2(value) {
 	return Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
 }
 function pctOf(used, limit) {
 	if (limit === void 0 || limit <= 0) return void 0;
-	return clampPct$1((used ?? 0) / limit * 100);
+	return clampPct$2((used ?? 0) / limit * 100);
 }
 function currencySymbol(unit) {
 	switch (unit.trim().toUpperCase()) {
@@ -624,7 +719,8 @@ function parseSub2Api(relay, json) {
 				span,
 				used: pct,
 				resetsAt,
-				detail: `${formatAmount(used, unit)} / ${formatAmount(limit, unit)}`
+				detail: `${formatAmount(used, unit)} / ${formatAmount(limit, unit)}`,
+				remainingDetail: `${formatAmount(Math.max(0, limit - used), unit)} / ${formatAmount(limit, unit)}`
 			});
 		};
 		addSubWindow("sub-daily", DAY, sub.daily_usage_usd, sub.daily_limit_usd);
@@ -673,12 +769,16 @@ function parseSub2Api(relay, json) {
 		const used = asNumber$1(q.used);
 		const remaining = asNumber$1(q.remaining);
 		const pct = pctOf(used, limit);
-		if (pct !== void 0 && limit !== void 0) windows.push({
-			key: "quota",
-			name: "Quota",
-			used: pct,
-			detail: `${formatAmount(used ?? 0, qUnit)} / ${formatAmount(limit, qUnit)}`
-		});
+		if (pct !== void 0 && limit !== void 0) {
+			const rem = remaining !== void 0 ? Math.max(0, remaining) : Math.max(0, limit - (used ?? 0));
+			windows.push({
+				key: "quota",
+				name: "Quota",
+				used: pct,
+				detail: `${formatAmount(used ?? 0, qUnit)} / ${formatAmount(limit, qUnit)}`,
+				remainingDetail: `${formatAmount(rem, qUnit)} / ${formatAmount(limit, qUnit)}`
+			});
+		}
 		if (remaining !== void 0) extras.push({
 			id: "remaining",
 			labelZh: "剩余额度",
@@ -714,7 +814,8 @@ function parseSub2Api(relay, json) {
 				name: span ? void 0 : winName,
 				used: pct,
 				resetsAt: asTime$1(item.reset_at),
-				detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`
+				detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`,
+				remainingDetail: `${formatAmount(Math.max(0, limit - (used ?? 0)), unit)} / ${formatAmount(limit, unit)}`
 			});
 			else extras.push({
 				id: `rl-${winName}`,
@@ -759,8 +860,9 @@ function parseNewApiSubscriptionPayload(relay, json, usedUsd) {
 		windows.push({
 			key: "subscription",
 			name: "Subscription",
-			used: clampPct$1(usedUsd / total * 100),
-			detail: `${formatAmount(usedUsd, "USD")} / ${formatAmount(total, "USD")}`
+			used: clampPct$2(usedUsd / total * 100),
+			detail: `${formatAmount(usedUsd, "USD")} / ${formatAmount(total, "USD")}`,
+			remainingDetail: `${formatAmount(remaining, "USD")} / ${formatAmount(total, "USD")}`
 		});
 		extras.push({
 			id: "remaining",
@@ -842,12 +944,16 @@ function parseNewApiBody(relay, json, subscriptionUsedUsd) {
 		} else {
 			const total = granted ?? (available !== void 0 && used !== void 0 ? available + used : void 0);
 			const pct = pctOf(used, total);
-			if (pct !== void 0 && total !== void 0) windows.push({
-				key: "token-quota",
-				name: tokenName ?? "Token",
-				used: pct,
-				detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`
-			});
+			if (pct !== void 0 && total !== void 0) {
+				const rem = available !== void 0 ? Math.max(0, available) : Math.max(0, total - (used ?? 0));
+				windows.push({
+					key: "token-quota",
+					name: tokenName ?? "Token",
+					used: pct,
+					detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`,
+					remainingDetail: `${formatAmount(rem, "USD")} / ${formatAmount(total, "USD")}`
+				});
+			}
 			if (available !== void 0) extras.push({
 				id: "remaining",
 				labelZh: "剩余额度",
@@ -923,7 +1029,8 @@ function parseOpenRouterPayload(relay, json, creditsJson) {
 			key: "credits",
 			name: "Credits",
 			used: pct,
-			detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`
+			detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`,
+			remainingDetail: remaining !== void 0 ? `${formatAmount(remaining, "USD")} / ${formatAmount(total, "USD")}` : void 0
 		});
 		if (remaining !== void 0) extras.push({
 			id: "remaining",
@@ -957,13 +1064,17 @@ function parseOpenRouterPayload(relay, json, creditsJson) {
 	const isFree = Boolean(data.is_free_tier);
 	const windowUsed = limit !== void 0 && remaining !== void 0 ? Math.max(0, limit - remaining) : used;
 	const pct = pctOf(windowUsed, limit);
-	if (pct !== void 0 && limit !== void 0) windows.push({
-		key: resetSpan ? `limit-${resetSpan}` : "limit",
-		span: resetSpan,
-		name: resetSpan ? void 0 : "Limit",
-		used: pct,
-		detail: `${formatAmount(windowUsed ?? 0, "USD")} / ${formatAmount(limit, "USD")}`
-	});
+	if (pct !== void 0 && limit !== void 0) {
+		const rem = remaining !== void 0 ? Math.max(0, remaining) : Math.max(0, limit - (windowUsed ?? 0));
+		windows.push({
+			key: resetSpan ? `limit-${resetSpan}` : "limit",
+			span: resetSpan,
+			name: resetSpan ? void 0 : "Limit",
+			used: pct,
+			detail: `${formatAmount(windowUsed ?? 0, "USD")} / ${formatAmount(limit, "USD")}`,
+			remainingDetail: `${formatAmount(rem, "USD")} / ${formatAmount(limit, "USD")}`
+		});
+	}
 	if (remaining !== void 0) extras.push({
 		id: "remaining",
 		labelZh: "剩余额度",
@@ -1001,12 +1112,16 @@ function parseGenericPayload(relay, json) {
 	const windows = [];
 	const extras = [];
 	const pct = pctOf(used, limit);
-	if (pct !== void 0 && limit !== void 0) windows.push({
-		key: "quota",
-		name: "Quota",
-		used: pct,
-		detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`
-	});
+	if (pct !== void 0 && limit !== void 0) {
+		const rem = remaining !== void 0 ? Math.max(0, remaining) : Math.max(0, limit - (used ?? 0));
+		windows.push({
+			key: "quota",
+			name: "Quota",
+			used: pct,
+			detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`,
+			remainingDetail: `${formatAmount(rem, unit)} / ${formatAmount(limit, unit)}`
+		});
+	}
 	if (remaining !== void 0) extras.push({
 		id: "remaining",
 		labelZh: "余额",
@@ -1219,7 +1334,7 @@ function asTime(value) {
 function readText(value) {
 	return typeof value === "string" && value.trim() ? value.trim() : void 0;
 }
-function clampPct(value) {
+function clampPct$1(value) {
 	return Math.round(Math.max(0, Math.min(100, value)) * 100) / 100;
 }
 function formatCents(cents) {
@@ -1300,7 +1415,7 @@ async function readClaudeRaw(credPath) {
 		const fileText = await readFileText(credPath.trim());
 		if (fileText.trim()) return fileText;
 	} catch {}
-	if (typeof $metrix.readCredential === "function") {
+	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
 		if (typeof $metrix.caniuse === "function") try {
 			allowed = await $metrix.caniuse("readCredential");
@@ -1379,7 +1494,7 @@ async function fetchClaude(options = {}) {
 			key,
 			span,
 			name,
-			used: clampPct(used),
+			used: clampPct$1(used),
 			resetsAt: asTime(box.resets_at)
 		});
 	};
@@ -1396,8 +1511,11 @@ async function fetchClaude(options = {}) {
 		id: "extra-usage",
 		labelZh: "额外用量",
 		labelEn: "Extra usage",
-		used: clampPct(extraUsed / extraLimit * 100),
-		value: `${formatCents(extraUsed)} / ${formatCents(extraLimit)}`
+		remainingLabelZh: "额外余额",
+		remainingLabelEn: "Extra left",
+		used: clampPct$1(extraUsed / extraLimit * 100),
+		value: `${formatCents(extraUsed)} / ${formatCents(extraLimit)}`,
+		remainingValue: `${formatCents(Math.max(0, extraLimit - extraUsed))} / ${formatCents(extraLimit)}`
 	});
 	if (!windows.length && !extras.length) throw new Error("Claude 未返回配额");
 	return {
@@ -1445,7 +1563,7 @@ function parseCodexRateLimit(rate, prefix, name) {
 			key: `${prefix}:${seconds || slot}`,
 			span: seconds > 0 ? seconds * 1e3 : void 0,
 			name,
-			used: clampPct(used),
+			used: clampPct$1(used),
 			resetsAt: asTime(box.reset_at) ?? (resetAfter !== void 0 ? Date.now() + resetAfter * 1e3 : void 0)
 		});
 	}
@@ -1562,7 +1680,7 @@ async function fetchGemini() {
 		if (remaining === void 0 || !model) continue;
 		windows.push({
 			name: model.replace(/^gemini-/i, ""),
-			used: clampPct((1 - remaining) * 100),
+			used: clampPct$1((1 - remaining) * 100),
 			resetsAt: asTime(bucket.resetTime)
 		});
 	}
@@ -1602,17 +1720,18 @@ async function fetchGrok() {
 	const period = config.currentPeriod ?? {};
 	const start = asTime(period.start);
 	const end = asTime(period.end) ?? asTime(config.billingPeriodEnd);
-	const plan = readText(config.subscriptionTier) ?? readText(data.subscriptionTier);
+	const rawPlan = readText(config.subscriptionTier) ?? readText(data.subscriptionTier);
+	const plan = rawPlan ? rawPlan.replace(/^grok[_-]?/i, "").split(/[_-]+/).filter(Boolean).map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join(" ") || "Grok" : void 0;
 	return {
 		id: "grok",
 		kind: "builtin",
 		name: NAMES.grok,
 		url: USAGE_URLS.grok,
 		status: "ok",
-		plan: plan ? String(plan).replace(/^grok/i, "Grok") : void 0,
+		plan,
 		windows: [{
 			span: start && end && end > start ? end - start : void 0,
-			used: clampPct(used),
+			used: clampPct$1(used),
 			resetsAt: end
 		}]
 	};
@@ -1633,23 +1752,202 @@ async function loadProvider(id, options = {}) {
 async function loadAll(options = {}, relays = [], relayTokens = {}) {
 	return Promise.all([...BUILTIN_IDS.map((id) => loadProvider(id, options)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? ""))]);
 }
-// src/state.ts
+// src/history.ts
 var WEEK = 7 * DAY;
+var KEEP_MS = 35 * DAY;
 var CYCLE_SLACK = 9e5;
 var HISTORY_KEY = "aiusage:history:v1";
-var ALERTED_KEY = "aiusage:alerted:v1";
+var TRENDS_KEY = "aiusage:trends:v1";
+var DB_NAME = "aiusage";
 var history = readJSON(HISTORY_KEY, {});
+var trends = readJSON(TRENDS_KEY, {});
+var sqliteConn;
+function windowKey(id, window) {
+	if (window.span !== void 0 || window.name !== void 0) return `${id}:${window.span ?? ""}:${window.name ?? ""}`;
+	return `${id}::${window.key ?? ""}`;
+}
+function isTrendable(window, now = Date.now()) {
+	return Boolean(window && typeof window.span === "number" && window.span > 0 && typeof window.resetsAt === "number" && Number.isFinite(window.resetsAt) && window.resetsAt > now);
+}
+function sameCycle(a, b) {
+	if (a === void 0) return false;
+	if (a === 0 && b === 0) return true;
+	return Math.abs(a - b) <= CYCLE_SLACK;
+}
+async function openDatabase() {
+	if (sqliteConn !== void 0) return sqliteConn;
+	sqliteConn = null;
+	try {
+		const sqlite = $metrix.sqlite;
+		const hasOpen = typeof sqlite?.open === "function";
+		if (!(typeof $metrix.caniuse === "function" ? await $metrix.caniuse("sqlite") : hasOpen) || !hasOpen) return null;
+		const conn = await sqlite.open(DB_NAME);
+		await conn.prepare("CREATE TABLE IF NOT EXISTS samples (win TEXT NOT NULL, cycle INTEGER NOT NULL, ts INTEGER NOT NULL, used REAL NOT NULL, PRIMARY KEY (win, ts))").run();
+		sqliteConn = conn;
+	} catch {
+		sqliteConn = null;
+	}
+	return sqliteConn;
+}
+function pastLimit(span) {
+	return span >= 864e5 ? 6 : 8;
+}
+function updateFallbackTrend(key, window, now) {
+	if (!isTrendable(window, now)) return;
+	const resetsAt = window.resetsAt;
+	const span = window.span;
+	const prev = trends[key];
+	let cycle = resetsAt;
+	let samples = [];
+	let past = prev?.past ? [...prev.past] : [];
+	if (prev && sameCycle(prev.cycle, resetsAt)) {
+		cycle = prev.cycle;
+		samples = [...prev.samples];
+	} else if (prev && prev.cycle < resetsAt - CYCLE_SLACK) {
+		const peak = prev.samples.reduce((max, s) => Math.max(max, s.used), 0);
+		if (peak > 0 && !past.some((p) => sameCycle(p.cycle, prev.cycle))) past = [...past, {
+			cycle: prev.cycle,
+			used: peak
+		}].slice(-pastLimit(span));
+	}
+	const last = samples.at(-1);
+	if (!last || last.used !== window.used) {
+		samples.push({
+			ts: now,
+			used: window.used
+		});
+		if (samples.length > 96) samples = samples.slice(-96);
+	}
+	trends[key] = {
+		cycle,
+		samples,
+		past
+	};
+}
+async function recordHistory(next, now = Date.now()) {
+	for (const item of next) {
+		if (item.status !== "ok") continue;
+		for (const window of item.windows) {
+			const key = windowKey(item.id, window);
+			const list = (history[key] ?? []).filter((sample) => now - sample.t < WEEK);
+			const last = list.at(-1);
+			if (last && Math.floor(last.t / 36e5) === Math.floor(now / 36e5)) last.used = window.used;
+			else list.push({
+				t: now,
+				used: window.used
+			});
+			history[key] = list;
+			updateFallbackTrend(key, window, now);
+		}
+	}
+	writeJSON(HISTORY_KEY, history);
+	const conn = await openDatabase();
+	if (conn) try {
+		for (const item of next) {
+			if (item.status !== "ok") continue;
+			for (const window of item.windows) {
+				if (!isTrendable(window, now)) continue;
+				const key = windowKey(item.id, window);
+				const resetsAt = window.resetsAt;
+				const last = await conn.prepare("SELECT cycle, used FROM samples WHERE win = ? ORDER BY ts DESC LIMIT 1").bind(key).first();
+				const cycle = last && sameCycle(last.cycle, resetsAt) ? last.cycle : resetsAt;
+				if (!last || last.cycle !== cycle || last.used !== window.used) await conn.prepare("INSERT OR REPLACE INTO samples (win, cycle, ts, used) VALUES (?, ?, ?, ?)").bind(key, cycle, now, window.used).run();
+				const [sampleRows, pastRows] = await conn.batch([conn.prepare("SELECT ts, used FROM samples WHERE win = ? AND cycle = ? ORDER BY ts").bind(key, cycle), conn.prepare("SELECT cycle, MAX(used) AS used FROM samples WHERE win = ? AND cycle < ? GROUP BY cycle ORDER BY cycle DESC LIMIT ?").bind(key, cycle - CYCLE_SLACK, pastLimit(window.span))]);
+				trends[key] = {
+					cycle,
+					samples: (sampleRows?.results ?? []).filter((r) => typeof r.ts === "number").map((r) => ({
+						ts: r.ts,
+						used: r.used
+					})),
+					past: (pastRows?.results ?? []).filter((r) => typeof r.cycle === "number").map((r) => ({
+						cycle: r.cycle,
+						used: r.used
+					})).reverse()
+				};
+			}
+		}
+		await conn.prepare("DELETE FROM samples WHERE ts < ?").bind(now - KEEP_MS).run();
+	} catch {}
+	writeJSON(TRENDS_KEY, trends);
+}
+function windowTrend(id, window) {
+	return trends[windowKey(id, window)];
+}
+function forecastWindow(id, window, now = Date.now()) {
+	if (!isTrendable(window, now)) return null;
+	const resetsAt = window.resetsAt;
+	const span = window.span;
+	if (window.used >= 100) return {
+		full: true,
+		rate: 0,
+		atReset: 100
+	};
+	const start = resetsAt - span;
+	const elapsedMs = Math.max(0, now - start);
+	const elapsedRatio = span > 0 ? elapsedMs / span : 0;
+	if (!(elapsedMs >= Math.min(18e5, span * .08) && (window.used >= 15 || elapsedRatio >= .12))) return {
+		full: false,
+		rate: 0,
+		atReset: window.used
+	};
+	const key = windowKey(id, window);
+	const since = Math.max(start, now - Math.max(HOUR, span / 7));
+	const cycleSamples = trends[key]?.samples;
+	let base;
+	if (cycleSamples?.length) base = cycleSamples.find((s) => s.ts >= since && s.ts <= now - 18e5);
+	if (!base) {
+		const hit = (history[key] ?? []).find((s) => s.t >= since && s.t <= now - 18e5);
+		if (hit) base = {
+			ts: hit.t,
+			used: hit.used
+		};
+	}
+	const from = base ?? {
+		ts: start,
+		used: 0
+	};
+	const rate = now > from.ts ? Math.max(0, (window.used - from.used) / (now - from.ts)) : 0;
+	const out = rate > 0 ? now + (100 - window.used) / rate : Number.POSITIVE_INFINITY;
+	const atReset = Math.min(100, Math.round((window.used + rate * (resetsAt - now)) * 100) / 100);
+	return {
+		full: false,
+		rate,
+		runsOutAt: out < resetsAt ? out : void 0,
+		atReset
+	};
+}
+function sortByUrgency(pairs, now = Date.now()) {
+	const urgency = ({ item, window }) => {
+		const fc = forecastWindow(item.id, window, now);
+		if (!fc) return Number.POSITIVE_INFINITY;
+		return fc.full ? Number.NEGATIVE_INFINITY : fc.runsOutAt ?? Number.POSITIVE_INFINITY;
+	};
+	return pairs.slice().sort((a, b) => urgency(a) - urgency(b) || b.window.used - a.window.used);
+}
+// src/state.ts
+var ALERTED_KEY = "aiusage:alerted:v1";
+var DISPLAY_MODE_KEY = "aiusage:display-mode:v1";
 var alerted = readJSON(ALERTED_KEY, {});
+var storedDisplayMode = readJSON(DISPLAY_MODE_KEY, null);
 var notchAlerted = {};
 var notificationUrls = /* @__PURE__ */ new Map();
+var displayMode = storedDisplayMode?.mode === "remaining" ? "remaining" : "used";
+var trayStyle = "rich";
 var threshold = 90;
 var notchActivityEnabled = true;
 var builtinOptions = {};
+var canAddRelays = false;
+var canSubmenu = false;
+var canTrayContent = false;
+var canTrayContentIcon = false;
+var canClipboard = false;
 var relays = loadRelayConfigs();
 var items = initialItems();
 var updatedAt = 0;
 var loading = false;
 var notchActivity;
+var page = { kind: "home" };
+var selectedWindows = {};
 var formPhase = "closed";
 var formDraft = null;
 var formError = "";
@@ -1682,7 +1980,32 @@ function initialItems() {
 function setThreshold(value) {
 	threshold = Number.isFinite(value) && value > 0 ? Math.min(100, value) : 0;
 }
+function setDisplayMode(mode) {
+	if (displayMode === mode) return;
+	displayMode = mode;
+	storedDisplayMode = {
+		mode,
+		fromInput: storedDisplayMode?.fromInput
+	};
+	writeJSON(DISPLAY_MODE_KEY, storedDisplayMode);
+	$metrix.invalidate();
+}
+function toggleDisplayMode() {
+	setDisplayMode(displayMode === "remaining" ? "used" : "remaining");
+}
 function syncInputs(inputs) {
+	if (inputs.displayMode === "used" || inputs.displayMode === "remaining") {
+		const inputMode = inputs.displayMode;
+		if (!storedDisplayMode || storedDisplayMode.fromInput !== inputMode) {
+			displayMode = inputMode;
+			storedDisplayMode = {
+				mode: inputMode,
+				fromInput: inputMode
+			};
+			writeJSON(DISPLAY_MODE_KEY, storedDisplayMode);
+		}
+	}
+	if (inputs.trayStyle === "rich" || inputs.trayStyle === "compact") trayStyle = inputs.trayStyle;
 	setThreshold(Number(inputs.threshold ?? 90));
 	notchActivityEnabled = inputs.notchActivity !== false;
 	const claudeCredentials = typeof inputs.claudeCredentials === "string" ? inputs.claudeCredentials.trim() : "";
@@ -1694,61 +2017,36 @@ function syncInputs(inputs) {
 }
 async function probeCapabilities() {
 	if (typeof $metrix.caniuse === "function") try {
-		const [canPerm, canSecret] = await Promise.all([$metrix.caniuse("permissions.request"), $metrix.caniuse("setSecret")]);
+		const [canPerm, canSecret, canMenu, canTrayRich, canTrayIcon, canClip] = await Promise.all([
+			$metrix.caniuse("permissions.request"),
+			$metrix.caniuse("setSecret"),
+			$metrix.caniuse("render.panel.MenuItem"),
+			$metrix.caniuse("render.tray.content"),
+			$metrix.caniuse("render.tray.content.icon"),
+			$metrix.caniuse("navigator.clipboard.writeText")
+		]);
+		canAddRelays = Boolean(canPerm && canSecret);
+		canSubmenu = Boolean(canMenu);
+		canTrayContent = Boolean(canTrayRich);
+		canTrayContentIcon = Boolean(canTrayIcon);
+		canClipboard = Boolean(canClip);
 		return;
 	} catch {}
-	typeof $metrix.permissions?.request === "function" && $metrix.setSecret;
+	canAddRelays = typeof $metrix.permissions?.request === "function" && typeof $metrix.setSecret === "function";
+	canSubmenu = false;
+	canTrayContent = false;
+	canTrayContentIcon = false;
+	canClipboard = typeof navigator?.clipboard?.writeText === "function";
 }
-function windowKey(id, window) {
-	if (window.span !== void 0 || window.name !== void 0) return `${id}:${window.span ?? ""}:${window.name ?? ""}`;
-	return `${id}::${window.key ?? ""}`;
-}
-function forecastWindow(id, window) {
-	if (!window.span || !window.resetsAt || window.resetsAt <= Date.now()) return null;
-	const now = Date.now();
-	if (window.used >= 100) return {
-		full: true,
-		rate: 0
-	};
-	const start = window.resetsAt - window.span;
-	const key = windowKey(id, window);
-	const since = now - Math.max(HOUR, window.span / 7);
-	const from = (history[key] ?? []).find((s) => s.t >= Math.max(start, since) && s.t <= now - 18e5) ?? {
-		t: start,
-		used: 0
-	};
-	const rate = now > from.t ? Math.max(0, (window.used - from.used) / (now - from.t)) : 0;
-	const out = rate > 0 ? now + (100 - window.used) / rate : Number.POSITIVE_INFINITY;
-	return {
-		full: false,
-		rate,
-		runsOutAt: out < window.resetsAt ? out : void 0
-	};
-}
-function sameCycle(a, b) {
-	if (a === void 0) return false;
-	if (a === 0 && b === 0) return true;
-	return Math.abs(a - b) <= CYCLE_SLACK;
-}
-function record(next) {
-	const now = Date.now();
+function alertWindows(next) {
 	for (const item of next) {
 		if (item.status !== "ok") continue;
 		for (const window of item.windows) {
 			const key = windowKey(item.id, window);
-			const list = (history[key] ?? []).filter((sample) => now - sample.t < WEEK);
-			const last = list.at(-1);
-			if (last && Math.floor(last.t / 36e5) === Math.floor(now / 36e5)) last.used = window.used;
-			else list.push({
-				t: now,
-				used: window.used
-			});
-			history[key] = list;
 			remind(item, window, key);
 			maybeActivateNotch(item, window, key);
 		}
 	}
-	writeJSON(HISTORY_KEY, history);
 }
 function remind(item, window, key) {
 	const cycle = window.resetsAt ?? 0;
@@ -1773,6 +2071,7 @@ function remind(item, window, key) {
 	} catch {}
 }
 function maybeActivateNotch(item, window, key) {
+	if ($metrix.platform === "linux") return;
 	const now = Date.now();
 	if (notchActivity && notchActivity.expiresAt <= now) notchActivity = void 0;
 	if (!notchActivityEnabled) return;
@@ -1790,6 +2089,7 @@ function maybeActivateNotch(item, window, key) {
 	};
 }
 function activeNotchActivity() {
+	if ($metrix.platform === "linux") return void 0;
 	if (notchActivity && notchActivity.expiresAt <= Date.now()) notchActivity = void 0;
 	return notchActivity;
 }
@@ -1807,9 +2107,6 @@ function handleNotificationClick(tag) {
 }
 function currentItems() {
 	return items.filter((item) => item.status === "ok" && Boolean(item.updatedAt) && !freshness(item.updatedAt, 3e5, "en").stale);
-}
-function maxUsed() {
-	return currentItems().reduce((max, item) => Math.max(max, ...item.windows.map((window) => window.used), 0), 0);
 }
 function mergeUsage(next, previous) {
 	if (next.status === "ok") return {
@@ -1836,7 +2133,9 @@ async function refresh() {
 		const tokens = readRelayTokens();
 		const next = await loadAll(builtinOptions, relaySnapshot, tokens);
 		if (gen !== refreshGen) return;
-		record(next);
+		await recordHistory(next);
+		if (gen !== refreshGen) return;
+		alertWindows(next);
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
 		items = next.filter((item) => activeIds.has(item.id)).map((item) => mergeUsage(item, items.find((before) => before.id === item.id)));
 		for (const relay of relays) {
@@ -1855,11 +2154,42 @@ async function refreshRelay(relayId) {
 	const pid = relayProviderId(relay.id);
 	const result = await loadRelay(relay, readRelayTokens()[relay.id] ?? "");
 	if (!relays.some((r) => r.id === relayId)) return;
-	record([result]);
+	await recordHistory([result]);
+	alertWindows([result]);
 	const existing = items.find((item) => item.id === pid);
 	const merged = mergeUsage(result, existing);
 	items = existing ? items.map((item) => item.id === pid ? merged : item) : [...items, merged];
 	if (merged.status === "ok") updatedAt = Date.now();
+	$metrix.invalidate();
+}
+function openDetail(providerId) {
+	if (formPhase === "submitting") return;
+	if (!items.some((item) => item.id === providerId)) return;
+	formPhase = "closed";
+	formDraft = null;
+	formError = "";
+	page = {
+		kind: "detail",
+		providerId,
+		windowKey: ""
+	};
+	$metrix.invalidate();
+}
+function closeDetail() {
+	if (page.kind !== "detail") return;
+	page = { kind: "home" };
+	$metrix.invalidate();
+}
+function selectProviderWindow(providerId, key) {
+	if (selectedWindows[providerId] === key) return;
+	selectedWindows = {
+		...selectedWindows,
+		[providerId]: key
+	};
+	if (page.kind === "detail" && page.providerId === providerId) page = {
+		...page,
+		windowKey: key
+	};
 	$metrix.invalidate();
 }
 function openAddRelay() {
@@ -1877,6 +2207,7 @@ function openAddRelay() {
 		hasSavedToken: false,
 		confirmDelete: false
 	};
+	page = { kind: "relayForm" };
 	$metrix.invalidate();
 }
 function openEditRelay(relayId) {
@@ -1884,6 +2215,7 @@ function openEditRelay(relayId) {
 	const relay = relays.find((r) => r.id === relayId);
 	if (!relay) return;
 	const tokens = readRelayTokens();
+	const returnTo = page.kind === "detail" ? page.providerId : void 0;
 	formPhase = "editing";
 	formError = "";
 	formDraft = {
@@ -1897,13 +2229,23 @@ function openEditRelay(relayId) {
 		hasSavedToken: Boolean(tokens[relay.id]),
 		confirmDelete: false
 	};
+	page = {
+		kind: "relayForm",
+		returnTo
+	};
 	$metrix.invalidate();
 }
 function closeRelayForm() {
 	if (formPhase === "submitting") return;
+	const returnTo = page.kind === "relayForm" ? page.returnTo : void 0;
 	formPhase = "closed";
 	formDraft = null;
 	formError = "";
+	page = returnTo && items.some((item) => item.id === returnTo) ? {
+		kind: "detail",
+		providerId: returnTo,
+		windowKey: ""
+	} : { kind: "home" };
 	$metrix.invalidate();
 }
 function updateRelayDraft(patch) {
@@ -2028,9 +2370,15 @@ async function submitRelayForm(lang = "en") {
 			relayType: saved.type
 		} : item);
 		if (existing && existing.baseUrl !== saved.baseUrl) revokeUnusedOrigin(existing.baseUrl);
+		const returnTo = page.kind === "relayForm" ? page.returnTo : void 0;
 		formPhase = "closed";
 		formDraft = null;
 		formError = "";
+		page = returnTo && items.some((item) => item.id === returnTo) ? {
+			kind: "detail",
+			providerId: returnTo,
+			windowKey: ""
+		} : { kind: "home" };
 		$metrix.invalidate();
 		refreshRelay(saved.id);
 		return true;
@@ -2062,15 +2410,16 @@ async function deleteRelay(relayId) {
 		formPhase = "closed";
 		formDraft = null;
 		formError = "";
-	}
+		page = { kind: "home" };
+	} else if (page.kind === "detail" && page.providerId === pid) page = { kind: "home" };
 	$metrix.invalidate();
 	await revokeUnusedOrigin(existing.baseUrl);
 }
 // src/shared/brands.ts
 var BRAND_PATHS = {
 	openai: {
-		viewBox: "0 0 256 260",
-		d: "M239.183914,106.202783 C245.054304,88.5242096 243.02228,69.1733805 233.607599,53.0998864 C219.451678,28.4588021 190.999703,15.7836129 163.213007,21.739505 C147.554077,4.32145883 123.794909,-3.42398554 100.87901,1.41873898 C77.9631105,6.26146349 59.3690093,22.9572536 52.0959621,45.2214219 C33.8436494,48.9644867 18.0901721,60.392749 8.86672513,76.5818033 C-5.443491,101.182962 -2.19544431,132.215255 16.8986662,153.320094 C11.0060865,170.990656 13.0197283,190.343991 22.4238231,206.422991 C36.5975553,231.072344 65.0680342,243.746566 92.8695738,237.783372 C105.235639,251.708249 123.001113,259.630942 141.623968,259.52692 C170.105359,259.552169 195.337611,241.165718 204.037777,214.045661 C222.28734,210.296356 238.038489,198.869783 247.267014,182.68528 C261.404453,158.127515 258.142494,127.262775 239.183914,106.202783 L239.183914,106.202783 Z M141.623968,242.541207 C130.255682,242.559177 119.243876,238.574642 110.519381,231.286197 L112.054146,230.416496 L163.724595,200.590881 C166.340648,199.056444 167.954321,196.256818 167.970781,193.224005 L167.970781,120.373788 L189.815614,133.010026 C190.034132,133.121423 190.186235,133.330564 190.224885,133.572774 L190.224885,193.940229 C190.168603,220.758427 168.442166,242.484864 141.623968,242.541207 Z M37.1575749,197.93062 C31.456498,188.086359 29.4094818,176.546984 31.3766237,165.342426 L32.9113895,166.263285 L84.6329973,196.088901 C87.2389349,197.618207 90.4682717,197.618207 93.0742093,196.088901 L156.255402,159.663793 L156.255402,184.885111 C156.243557,185.149771 156.111725,185.394602 155.89729,185.550176 L103.561776,215.733903 C80.3054953,229.131632 50.5924954,221.165435 37.1575749,197.93062 Z M23.5493181,85.3811273 C29.2899861,75.4733097 38.3511911,67.9162648 49.1287482,64.0478825 L49.1287482,125.438515 C49.0891492,128.459425 50.6965386,131.262556 53.3237748,132.754232 L116.198014,169.025864 L94.3531808,181.662102 C94.1132325,181.789434 93.8257461,181.789434 93.5857979,181.662102 L41.3526015,151.529534 C18.1419426,138.076098 10.1817681,108.385562 23.5493181,85.125333 L23.5493181,85.3811273 Z M203.0146,127.075598 L139.935725,90.4458545 L161.7294,77.8607748 C161.969348,77.7334434 162.256834,77.7334434 162.496783,77.8607748 L214.729979,108.044502 C231.032329,117.451747 240.437294,135.426109 238.871504,154.182739 C237.305714,172.939368 225.050719,189.105572 207.414262,195.67963 L207.414262,134.288998 C207.322521,131.276867 205.650697,128.535853 203.0146,127.075598 Z M224.757116,94.3850867 L223.22235,93.4642272 L171.60306,63.3828173 C168.981293,61.8443751 165.732456,61.8443751 163.110689,63.3828173 L99.9806554,99.8079259 L99.9806554,74.5866077 C99.9533004,74.3254088 100.071095,74.0701869 100.287609,73.9215426 L152.520805,43.7889738 C168.863098,34.3743518 189.174256,35.2529043 204.642579,46.0434841 C220.110903,56.8340638 227.949269,75.5923959 224.757116,94.1804513 L224.757116,94.3850867 Z M88.0606409,139.097931 L66.2158076,126.512851 C65.9950399,126.379091 65.8450965,126.154176 65.8065367,125.898945 L65.8065367,65.684966 C65.8314495,46.8285367 76.7500605,29.6846032 93.8270852,21.6883055 C110.90411,13.6920079 131.063833,16.2835462 145.5632,28.338998 L144.028434,29.2086986 L92.3579852,59.0343142 C89.7419327,60.5687513 88.1282597,63.3683767 88.1117998,66.4011901 L88.0606409,139.097931 Z M99.9294965,113.5185 L128.06687,97.3011417 L156.255402,113.5185 L156.255402,145.953218 L128.169187,162.170577 L99.9806554,145.953218 L99.9294965,113.5185 Z"
+		viewBox: "0 0 24 24",
+		d: "M22.4 9.8C23 8.2 22.8 6.4 21.9 4.9 20.6 2.6 17.9 1.5 15.3 2 13.8 .4 11.6-.3 9.5 .1 7.3 .6 5.6 2.1 4.9 4.2 3.2 4.5 1.7 5.6 .8 7.1-.5 9.3-.2 12.2 1.6 14.2 1 15.8 1.2 17.6 2.1 19.1 3.4 21.3 6.1 22.5 8.7 21.9 9.9 23.2 11.5 24 13.3 24 15.9 24 18.3 22.3 19.1 19.8 20.8 19.4 22.3 18.4 23.2 16.9 24.5 14.6 24.2 11.7 22.4 9.8L22.4 9.8ZM13.3 22.4C12.2 22.4 11.2 22 10.4 21.3L10.5 21.3 15.3 18.5C15.6 18.4 15.7 18.1 15.7 17.8L15.7 11.1 17.8 12.3L17.8 17.9C17.8 20.4 15.8 22.4 13.3 22.4ZM3.5 18.3C2.9 17.4 2.8 16.3 2.9 15.3L3.1 15.3 7.9 18.1C8.2 18.2 8.5 18.2 8.7 18.1L14.6 14.7 14.6 17.1L9.7 19.9C7.5 21.2 4.7 20.4 3.5 18.3ZM2.2 7.9C2.7 7 3.6 6.3 4.6 5.9L4.6 11.6C4.6 11.9 4.8 12.1 5 12.3L10.9 15.6 8.8 16.8L3.9 14C1.7 12.7 1 10 2.2 7.9L2.2 7.9ZM19 11.7L13.1 8.3 15.2 7.2L20.1 10C21.7 10.8 22.5 12.5 22.4 14.2 22.2 16 21.1 17.5 19.4 18.1L19.4 12.4C19.4 12.1 19.3 11.9 19 11.7ZM21.1 8.7L20.9 8.6 16.1 5.9C15.8 5.7 15.5 5.7 15.3 5.9L9.4 9.2 9.4 6.9C9.4 6.9 9.4 6.8 9.4 6.8L14.3 4C15.8 3.2 17.7 3.3 19.2 4.3 20.6 5.2 21.4 7 21.1 8.7L21.1 8.7ZM8.3 12.8L6.2 11.7C6.2 11.7 6.2 11.6 6.2 11.6L6.2 6.1C6.2 4.3 7.2 2.7 8.8 2 10.4 1.3 12.3 1.5 13.6 2.6L13.5 2.7 8.7 5.4C8.4 5.6 8.3 5.8 8.3 6.1L8.3 12.8ZM9.4 10.5L12 9 14.6 10.5 14.6 13.5 12 15 9.4 13.5 9.4 10.5Z"
 	},
 	anthropic: {
 		viewBox: "0 0 24 24",
@@ -2141,10 +2490,11 @@ function wIcon(svg, size = 14, color) {
 		...color ? { color } : {}
 	});
 }
-function wHeader(svg, title, trailing, color) {
+function wHeader(svg, title, trailing, color, minHeight) {
 	return h("Row", {
 		gap: 6,
-		alignItems: "center"
+		alignItems: "center",
+		...minHeight ? { height: minHeight } : {}
 	}, wIcon(svg, 14, color), wText(title, {
 		fontSize: 13,
 		fontWeight: 600
@@ -2187,10 +2537,6 @@ function wBar(label, value, fraction, color) {
 	}));
 }
 // src/views.ts
-var LOOK = {
-	dark: "ethereal",
-	light: "catppuccin-latte"
-};
 var BUILTIN_BRANDS = {
 	claude: "anthropic",
 	codex: "openai",
@@ -2203,16 +2549,38 @@ var RELAY_ICONS = {
 	openrouter: "route",
 	generic: "globe"
 };
+var PANEL_WIDTH = 380;
+var SUBMENU_WIDTH = 356;
 var VISIBLE_WINDOWS = 3;
 var MARK = iconSvg("speed");
-var BRAND = "#8b5cf6";
+var RELAY_MARK = iconSvg("relay");
+var WIDGET_BRAND = "#3b82f6";
+function isDarwin() {
+	return !$metrix.platform || $metrix.platform === "darwin";
+}
+function isWindows() {
+	return $metrix.platform === "windows";
+}
+function shortcutHint(key) {
+	return isDarwin() ? `⌘${key}` : `Ctrl+${key}`;
+}
 function hint(id, lang) {
 	switch (id) {
-		case "claude": return t(lang, "运行 claude 登录，或在设置中配置凭据", "Sign in with claude or configure credentials in settings");
-		case "codex": return t(lang, "运行 codex login 后刷新", "Run codex login, then refresh");
+		case "claude":
+			if (isDarwin()) return t(lang, "运行 claude 登录（钥匙串）或在设置配置", "Run claude (reads Keychain) or set in settings");
+			if (isWindows()) return t(lang, "运行 claude 登录（.claude\\.credentials.json）", "Run claude (.claude\\.credentials.json)");
+			return t(lang, "运行 claude 登录（~/.claude/.credentials.json）", "Run claude (~/.claude/.credentials.json)");
+		case "codex": return isWindows() ? t(lang, "运行 codex login（.codex\\auth.json）后刷新", "Run codex login (.codex\\auth.json)") : t(lang, "运行 codex login 后刷新", "Run codex login, then refresh");
 		case "gemini": return t(lang, "运行 gemini 并登录后刷新", "Sign in with gemini, then refresh");
 		case "grok": return t(lang, "运行 grok 并登录后刷新", "Sign in with grok, then refresh");
 	}
+}
+function hintTooltip(id, lang) {
+	if (isWindows()) {
+		if (id === "claude") return t(lang, "运行 claude 登录，或在设置中选择 %USERPROFILE%\\.claude\\.credentials.json", "Sign in with claude or select %USERPROFILE%\\.claude\\.credentials.json in settings");
+		if (id === "codex") return t(lang, "运行 codex login 生成 %USERPROFILE%\\.codex\\auth.json 后刷新", "Run codex login to create %USERPROFILE%\\.codex\\auth.json, then refresh");
+	}
+	return hint(id, lang);
 }
 function relayHint(type, lang) {
 	switch (type) {
@@ -2241,6 +2609,12 @@ function spanLabel(span, lang) {
 	const days = Math.round(hours / 24);
 	return t(lang, `${days} 天`, days === 1 ? "1 day" : `${days} days`);
 }
+function shortSpanLabel(span, lang) {
+	const hours = Math.round(span / 36e5);
+	if (hours < 24) return t(lang, `${hours}小时`, `${hours}h`);
+	const days = Math.round(hours / 24);
+	return t(lang, `${days}天`, `${days}d`);
+}
 function localizedWindowName(name, lang) {
 	switch (name) {
 		case "Code review": return t(lang, "代码审查", "Code review");
@@ -2256,23 +2630,96 @@ function localizedWindowName(name, lang) {
 function windowLabel(window, lang) {
 	return [window.span ? spanLabel(window.span, lang) : "", window.name ? localizedWindowName(window.name, lang) : ""].filter(Boolean).join(" · ") || t(lang, "本期", "Period");
 }
+function shortWindowLabel(window, lang) {
+	if (window.name) return localizedWindowName(window.name, lang);
+	if (window.span) return shortSpanLabel(window.span, lang);
+	return t(lang, "本期", "Period");
+}
+function isRemainingMode() {
+	return displayMode === "remaining";
+}
+function clampPct(value) {
+	return Math.max(0, Math.min(100, value));
+}
+function remainingPct(used) {
+	return clampPct(100 - used);
+}
+function shownPct(used) {
+	return isRemainingMode() ? remainingPct(used) : clampPct(used);
+}
+function modeWord(lang) {
+	return isRemainingMode() ? t(lang, "剩余", "left") : t(lang, "已用", "used");
+}
+function windowDetail(window) {
+	return isRemainingMode() ? window.remainingDetail ?? window.detail : window.detail;
+}
 function level(used) {
 	return used >= 90 ? "danger" : used >= 75 ? "warning" : "accent";
 }
-var pct = (used) => `${Math.round(used)}%`;
+function pctTextClass(tone) {
+	if (tone === "danger") return "text-danger";
+	if (tone === "warning") return "text-warning";
+	if (tone === "muted") return "text-textMuted";
+	return "text-text";
+}
+function pctTextToken(tone) {
+	if (tone === "danger") return "danger";
+	if (tone === "warning") return "warning";
+	if (tone === "muted") return "textMuted";
+	return "text";
+}
+var pct = (value) => `${Math.round(clampPct(value))}%`;
+function hhmm(ts) {
+	const p = zonedParts(ts);
+	return `${p.hour}:${p.minute}`;
+}
+function shortDate(ts) {
+	const p = zonedParts(ts);
+	return `${p.month}/${p.day}`;
+}
+function compactTime(ts) {
+	const p = zonedParts(ts);
+	const now = zonedParts(Date.now());
+	const hm = `${p.hour}:${p.minute}`;
+	if (p.year === now.year && p.month === now.month && p.day === now.day) return hm;
+	return `${p.month}/${p.day} ${hm}`;
+}
 function elapsed(window) {
 	if (!window.span || !window.resetsAt) return null;
-	return Math.max(0, Math.min(100, 100 - (window.resetsAt - Date.now()) / window.span * 100));
+	return clampPct(100 - (window.resetsAt - Date.now()) / window.span * 100);
+}
+function paceTick(window) {
+	const passed = elapsed(window);
+	if (passed === null) return null;
+	return isRemainingMode() ? clampPct(100 - passed) : passed;
 }
 function ahead(window) {
 	const passed = elapsed(window);
-	return passed !== null && window.used > passed + 5;
+	return passed !== null && window.used >= 50 && window.used > passed + 15;
+}
+function isUrgentPace(item, window) {
+	const fc = forecastWindow(item.id, window);
+	if (fc?.full) return true;
+	if (fc?.runsOutAt && window.resetsAt && window.span) {
+		const earlyMargin = window.resetsAt - fc.runsOutAt;
+		if (window.used >= 75 || window.used >= 50 && earlyMargin >= window.span * .12) return true;
+	}
+	return ahead(window);
 }
 function resetText(window, lang) {
 	return window.resetsAt ? t(lang, `${when(window.resetsAt, lang)} 重置`, `Resets ${when(window.resetsAt, lang)}`) : "";
 }
 function byUse(windows) {
 	return windows.toSorted((a, b) => b.used - a.used);
+}
+function orderedWindows(windows) {
+	return windows.toSorted((a, b) => {
+		const aScoped = a.name ? 1 : 0;
+		const bScoped = b.name ? 1 : 0;
+		if (aScoped !== bScoped) return aScoped - bScoped;
+		if (!aScoped) return (a.span ?? Number.MAX_SAFE_INTEGER) - (b.span ?? Number.MAX_SAFE_INTEGER);
+		return b.used - a.used;
+	});
 }
 function peakOf(item) {
 	return Math.max(0, ...item.windows.map((window) => window.used));
@@ -2281,13 +2728,16 @@ function hasMetrics(item) {
 	return item.windows.length > 0 || Boolean(item.extras?.length);
 }
 function summaryExtra(item) {
-	return item.extras?.find((extra) => extra.summary) ?? item.extras?.[0];
+	const extras = item.extras;
+	if (!extras?.length) return void 0;
+	if (!isRemainingMode()) {
+		const usedExtra = extras.find((extra) => extra.id === "used");
+		if (usedExtra && !item.windows.length) return usedExtra;
+	}
+	return extras.find((extra) => extra.summary) ?? extras[0];
 }
 function connected() {
-	const active = items.filter((item) => item.kind === "relay" || hasMetrics(item));
-	const withWindows = active.filter((item) => item.windows.length > 0).toSorted((a, b) => peakOf(b) - peakOf(a));
-	const withoutWindows = active.filter((item) => item.windows.length === 0);
-	return [...withWindows, ...withoutWindows];
+	return items.filter((item) => item.kind === "relay" || hasMetrics(item));
 }
 function stale(item) {
 	return item.status !== "ok" || freshness(item.updatedAt ?? 0, 3e5, "en").stale;
@@ -2297,28 +2747,100 @@ function urlOf(item) {
 	if (item.kind === "builtin") return USAGE_URLS[item.id];
 }
 function extraLabel(extra, lang) {
+	if (isRemainingMode()) {
+		const alt = lang === "zh" ? extra.remainingLabelZh : extra.remainingLabelEn;
+		if (alt) return alt;
+	}
 	return lang === "zh" ? extra.labelZh : extra.labelEn;
+}
+function extraValue(extra) {
+	return isRemainingMode() ? extra.remainingValue ?? extra.value : extra.value;
+}
+function subLabelOf(item) {
+	const typeTag = item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : void 0;
+	return item.plan ?? (typeTag && typeTag.toLowerCase() !== item.name.toLowerCase() ? typeTag : void 0);
+}
+function urgentPairs(source) {
+	return sortByUrgency(source.flatMap((item) => item.windows.map((window) => ({
+		item,
+		window
+	}))));
+}
+function formatProviderSummary(item, lang) {
+	const header = item.plan ? `${item.name} (${item.plan})` : item.name;
+	const parts = [];
+	for (const w of byUse(item.windows)) parts.push(`${windowLabel(w, lang)} ${modeWord(lang)} ${pct(shownPct(w.used))}`);
+	for (const extra of item.extras ?? []) parts.push(`${extraLabel(extra, lang)} ${extraValue(extra)}`);
+	return parts.length ? `${header}: ${parts.join(" · ")}` : `${header}: —`;
+}
+function copyProviderSummary(item, lang) {
+	const summary = formatProviderSummary(item, lang);
+	const clip = navigator?.clipboard;
+	if (typeof clip?.writeText !== "function") return;
+	clip.writeText(summary).then(() => {
+		if (typeof $metrix.toast === "function") $metrix.toast(t(lang, `已复制 ${item.name} 用量摘要`, `Copied ${item.name} summary`));
+	}, () => {});
+}
+function forecastSummary(item, window, lang) {
+	const fc = forecastWindow(item.id, window);
+	if (!fc) {
+		if (window.resetsAt) return {
+			text: resetText(window, lang),
+			tone: "muted"
+		};
+		return {
+			text: isRemainingMode() ? t(lang, `剩余 ${pct(remainingPct(window.used))}`, `${pct(remainingPct(window.used))} left`) : t(lang, `已用 ${pct(window.used)}`, `${pct(window.used)} used`),
+			tone: level(window.used) === "accent" ? "muted" : level(window.used)
+		};
+	}
+	if (fc.full) return {
+		text: window.resetsAt ? t(lang, `已满 · ${compactTime(window.resetsAt)} 重置`, `Full · resets ${compactTime(window.resetsAt)}`) : t(lang, "已满", "Limit reached"),
+		tone: "danger"
+	};
+	if (fc.runsOutAt) return {
+		text: t(lang, `预计 ${compactTime(fc.runsOutAt)} 用完`, `Out at ${compactTime(fc.runsOutAt)}`),
+		tone: window.used >= 90 ? "danger" : "warning"
+	};
+	if (fc.rate > 0) return {
+		text: isRemainingMode() ? t(lang, `预计重置剩 ${pct(remainingPct(fc.atReset))}`, `~${pct(remainingPct(fc.atReset))} left at reset`) : t(lang, `预计重置用 ${pct(fc.atReset)}`, `~${pct(fc.atReset)} used at reset`),
+		tone: "success"
+	};
+	return {
+		text: window.resetsAt ? t(lang, `${compactTime(window.resetsAt)} 重置`, `Resets ${compactTime(window.resetsAt)}`) : t(lang, "采样中", "Sampling"),
+		tone: "muted"
+	};
 }
 function verdict(lang) {
 	const fresh = currentItems();
-	const peak = fresh.flatMap((item) => item.windows.map((window) => ({
-		item,
-		window
-	}))).sort((a, b) => b.window.used - a.window.used)[0];
-	if (peak) {
-		const { item, window } = peak;
+	const shownCount = connected().length;
+	const top = urgentPairs(fresh)[0];
+	if (top) {
+		const { item, window } = top;
+		const fc = forecastWindow(item.id, window);
 		const tone = level(window.used);
-		const pace = ahead(window) ? t(lang, " · 用得偏快", " · ahead of pace") : "";
+		const urgent = isUrgentPace(item, window);
+		if (shownCount === 1 && !urgent && tone === "accent") return forecastSummary(item, window, lang);
+		const nameText = truncateUnits(item.name, 8);
+		if (fc?.full) {
+			const winText = truncateUnits(windowLabel(window, lang), window.resetsAt ? 6 : 8);
+			return {
+				text: window.resetsAt ? t(lang, `${nameText} ${winText} 已满 · ${compactTime(window.resetsAt)} 重置`, `${nameText} ${winText} full · resets ${compactTime(window.resetsAt)}`) : t(lang, `${nameText} ${winText} 已达上限`, `${nameText} ${winText} limit reached`),
+				tone: "danger"
+			};
+		}
+		const suffix = fc?.runsOutAt && urgent ? t(lang, ` · ${compactTime(fc.runsOutAt)} 用完`, ` · out ${compactTime(fc.runsOutAt)}`) : urgent ? t(lang, " · 偏快", " · ahead") : "";
+		const winText = truncateUnits(windowLabel(window, lang), suffix ? 6.5 : 8);
+		const valueText = pct(shownPct(window.used));
 		return {
-			text: `${item.name} ${windowLabel(window, lang)} ${t(lang, "已用", "at")} ${pct(window.used)}${pace}`,
-			tone: tone === "accent" ? pace ? "warning" : "muted" : tone
+			text: isRemainingMode() ? `${nameText} ${winText} ${t(lang, "剩余", "has")} ${valueText}${lang === "en" ? " left" : ""}${suffix}` : `${nameText} ${winText} ${t(lang, "已用", "at")} ${valueText}${suffix}`,
+			tone: tone === "accent" ? suffix ? "warning" : "muted" : tone
 		};
 	}
 	const balanceItem = fresh.find((item) => summaryExtra(item));
 	if (balanceItem) {
 		const extra = summaryExtra(balanceItem);
 		return {
-			text: `${balanceItem.name} ${extraLabel(extra, lang)} ${extra.value}`,
+			text: `${truncateUnits(balanceItem.name, 9)} ${extraLabel(extra, lang)} ${extraValue(extra)}`,
 			tone: "muted"
 		};
 	}
@@ -2328,54 +2850,35 @@ function verdict(lang) {
 		tone: "warning"
 	} : { text: t(lang, "尚未连接任何服务", "No services connected") };
 }
-function trend(item, window) {
-	const samples = history[windowKey(item.id, window)] ?? [];
-	if (samples.length < 2) return null;
-	return h("Chart", {
-		type: "line",
-		xKind: "time",
-		width: 56,
-		height: 14,
-		axes: false,
-		grid: false,
-		hover: false,
-		appear: false,
-		strokeWidth: 1.25,
-		yDomain: [0, 100],
-		series: [{
-			name: "7d",
-			color: "textMuted",
-			points: samples.map((s) => ({
-				x: s.t,
-				y: s.used
-			}))
-		}],
-		tooltip: "7 days"
-	});
-}
 function windowTooltip(item, window, lang) {
 	const parts = [];
-	if (window.detail) parts.push(window.detail);
+	const detail = windowDetail(window);
+	if (detail) parts.push(detail);
+	parts.push(t(lang, `已用 ${pct(window.used)} · 剩余 ${pct(remainingPct(window.used))}`, `${pct(window.used)} used · ${pct(remainingPct(window.used))} left`));
 	const fc = forecastWindow(item.id, window);
 	if (fc?.runsOutAt) parts.push(t(lang, `按当前速度预计 ${when(fc.runsOutAt, lang)} 用完`, `At current pace, runs out ${when(fc.runsOutAt, lang)}`));
+	else if (fc && fc.rate > 0) parts.push(isRemainingMode() ? t(lang, `重置时预计剩 ${pct(remainingPct(fc.atReset))}`, `Projected ${pct(remainingPct(fc.atReset))} left at reset`) : t(lang, `重置时预计用至 ${pct(fc.atReset)}`, `Projected ${pct(fc.atReset)} used at reset`));
 	if (window.resetsAt) parts.push(t(lang, `重置时间：${new Date(window.resetsAt).toLocaleString()}`, `Resets: ${new Date(window.resetsAt).toLocaleString()}`));
 	return parts.length ? parts.join(" · ") : void 0;
 }
 function windowRow(item, window, lang) {
-	const tone = stale(item) ? "muted" : level(window.used);
+	const isStale = stale(item);
+	const tone = isStale ? "muted" : level(window.used);
 	const tip = windowTooltip(item, window, lang);
 	const fc = forecastWindow(item.id, window);
-	const isAhead = ahead(window) || Boolean(fc?.runsOutAt);
+	const isAhead = !isStale && isUrgentPace(item, window);
+	const detail = windowDetail(window);
+	const barVal = shownPct(window.used);
 	return h("Column", {
 		tw: "px-4 py-1.5 gap-1.5",
 		...tip ? { tooltip: tip } : {}
-	}, h("Row", { tw: "items-center gap-2 min-w-0" }, T(windowLabel(window, lang), { tw: "flex-1 min-w-0 text-[12px] truncate" }), window.detail ? T(window.detail, { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null, isAhead ? T(t(lang, "偏快", "Ahead"), {
-		tw: "text-[11px] font-medium text-warning shrink-0",
+	}, h("Row", { tw: "items-center gap-2 min-w-0" }, h("Row", { tw: "flex-1 min-w-0 items-center gap-1.5" }, T(windowLabel(window, lang), { tw: "text-[12px] truncate min-w-0" }), detail ? T(detail, { tw: "text-[11px] text-textMuted tabular-nums truncate shrink-0" }) : null), isAhead ? T(fc?.full ? t(lang, "已满", "Full") : t(lang, "偏快", "Ahead"), {
+		tw: `text-[11px] font-medium shrink-0 ${fc?.full ? "text-danger" : "text-warning"}`,
 		tooltip: fc?.runsOutAt ? t(lang, `按当前速度预计 ${when(fc.runsOutAt, lang)} 用完`, `Projected to run out ${when(fc.runsOutAt, lang)}`) : t(lang, "用量快于时间进度", "Using faster than time passes")
-	}) : null, trend(item, window), window.resetsAt ? h("Row", {
+	}) : null, window.resetsAt ? h("Row", {
 		tw: "items-center gap-1 shrink-0",
 		tooltip: resetText(window, lang)
-	}, Icon("timer", 11, "textMuted"), T(when(window.resetsAt, lang), { tw: "text-[11px] text-textMuted tabular-nums" })) : null, T(pct(window.used), { tw: "w-[40px] text-right text-[12px] font-semibold tabular-nums shrink-0" })), usageBar(window.used, tone, elapsed(window)));
+	}, Icon("clock", 11, "textMuted"), T(compactTime(window.resetsAt), { tw: "text-[11px] text-textMuted tabular-nums" })) : null, T(pct(barVal), { tw: `w-[40px] text-right text-[12px] font-semibold tabular-nums shrink-0 ${pctTextClass(tone)}` })), usageBar(barVal, tone, paceTick(window)));
 }
 function extraRow(item, extra, lang) {
 	if (extra.used !== void 0) {
@@ -2383,57 +2886,426 @@ function extraRow(item, extra, lang) {
 		return h("Column", {
 			key: `${item.id}:${extra.id}`,
 			tw: "px-4 py-1.5 gap-1.5"
-		}, h("Row", { tw: "items-center gap-2 min-w-0" }, T(extraLabel(extra, lang), { tw: "flex-1 min-w-0 text-[12px] truncate" }), T(extra.value, { tw: "text-[11px] font-semibold tabular-nums shrink-0" })), usageBar(extra.used, tone, null));
+		}, h("Row", { tw: "items-center gap-2 min-w-0" }, T(extraLabel(extra, lang), { tw: "flex-1 min-w-0 text-[12px] truncate" }), T(extraValue(extra), { tw: `text-right text-[12px] font-semibold tabular-nums shrink-0 max-w-[160px] truncate ${pctTextClass(tone)}` })), usageBar(shownPct(extra.used), tone, null));
 	}
 	return h("Row", {
 		key: `${item.id}:${extra.id}`,
-		tw: "items-center gap-2 px-4 py-1 min-w-0"
-	}, T(extraLabel(extra, lang), { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }), T(extra.value, { tw: `text-[12px] tabular-nums shrink-0 ${extra.tone === "muted" ? "text-textMuted" : "font-semibold"}` }));
+		tw: "items-center gap-2 px-4 py-1.5 min-w-0"
+	}, T(extraLabel(extra, lang), { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }), T(extraValue(extra), { tw: `text-right text-[12px] tabular-nums shrink-0 max-w-[160px] truncate ${extra.tone === "muted" ? "text-textMuted" : "font-semibold"}` }));
+}
+function detailRing(item, window, lang, options = {}) {
+	const size = options.size ?? 88;
+	const expand = options.expand ?? false;
+	const showFooter = options.showFooter ?? true;
+	const used = clampPct(window.used);
+	const shown = shownPct(used);
+	const tone = stale(item) ? "muted" : level(used);
+	const ringColor = toneToken(tone);
+	return h("Column", {
+		tooltip: t(lang, `${windowLabel(window, lang)} · 已用 ${pct(used)} · 剩余 ${pct(remainingPct(used))}`, `${windowLabel(window, lang)} · ${pct(used)} used · ${pct(remainingPct(used))} left`),
+		...expand ? { tw: "flex-1 min-w-0 items-center gap-1.5" } : {
+			width: size,
+			shrink: 0,
+			alignItems: "center",
+			gap: 6
+		}
+	}, h("Box", {
+		width: size,
+		height: size,
+		shrink: 0
+	}, h("Chart", {
+		type: "pie",
+		width: size,
+		height: size,
+		innerRadius: .78,
+		padAngle: 0,
+		hover: false,
+		legend: false,
+		appear: false,
+		label: `${windowLabel(window, lang)} ${modeWord(lang)} ${pct(shown)}`,
+		data: [{
+			value: Math.max(shown, .001),
+			color: ringColor
+		}, {
+			value: Math.max(100 - shown, .001),
+			color: "#8080802e"
+		}]
+	}), h("Column", {
+		absolute: true,
+		top: 0,
+		left: 0,
+		width: size,
+		height: size,
+		center: true,
+		gap: 0
+	}, T(pct(shown), {
+		fontSize: Math.round(shown) >= 100 ? 18 : 20,
+		fontWeight: 650,
+		fontFeatures: "tnum",
+		letterSpacing: -.4,
+		textColor: pctTextToken(tone)
+	}), T(shortWindowLabel(window, lang), {
+		fontSize: 10.5,
+		textColor: "textMuted",
+		singleLine: true
+	}))), showFooter ? window.resetsAt ? h("Row", {
+		tw: "items-center gap-1",
+		tooltip: resetText(window, lang)
+	}, Icon("clock", 11, "textMuted"), T(compactTime(window.resetsAt), { tw: "text-[11px] text-textMuted tabular-nums" })) : windowDetail(window) ? T(windowDetail(window), { tw: "text-[11px] text-textMuted tabular-nums truncate" }) : null : null);
+}
+function detailSummaryOverview(item, lang) {
+	const ordered = orderedWindows(item.windows);
+	if (ordered.length >= 2) {
+		const pair = [ordered[0], ordered[1]];
+		return {
+			ringWindows: pair,
+			node: h("Row", { tw: "items-start gap-3 px-4 py-3" }, detailRing(item, pair[0], lang, {
+				size: 88,
+				expand: true,
+				showFooter: true
+			}), detailRing(item, pair[1], lang, {
+				size: 88,
+				expand: true,
+				showFooter: true
+			}))
+		};
+	}
+	if (ordered.length === 1) {
+		const w = ordered[0];
+		const summary = forecastSummary(item, w, lang);
+		const detail = windowDetail(w);
+		return {
+			ringWindows: [w],
+			node: h("Row", { tw: "items-center gap-4 px-4 py-3" }, detailRing(item, w, lang, {
+				size: 80,
+				expand: false,
+				showFooter: false
+			}), h("Column", { tw: "flex-1 min-w-0 gap-1" }, T(windowLabel(w, lang), { tw: "text-[13px] font-semibold truncate" }), detail ? T(detail, { tw: "text-[12px] text-textMuted tabular-nums truncate" }) : null, T(summary.text, {
+				tw: `text-[12px] font-medium leading-snug ${summary.tone === "danger" ? "text-danger" : summary.tone === "warning" ? "text-warning" : summary.tone === "success" ? "text-success" : "text-textMuted"}`,
+				wrap: true
+			}), w.resetsAt && !summary.text.includes(compactTime(w.resetsAt)) ? h("Row", {
+				tw: "items-center gap-1 pt-0.5",
+				tooltip: resetText(w, lang)
+			}, Icon("clock", 11, "textMuted"), T(resetText(w, lang), { tw: "text-[11px] text-textMuted tabular-nums truncate" })) : null))
+		};
+	}
+	const extras = item.extras ?? [];
+	if (!extras.length) return {
+		ringWindows: [],
+		node: null
+	};
+	return {
+		ringWindows: [],
+		node: h("Grid", {
+			columns: Math.min(2, extras.length),
+			gap: 8,
+			padding: [
+				12,
+				16,
+				12,
+				16
+			],
+			fillWidth: true
+		}, ...extras.slice(0, 4).map((extra) => h("Column", {
+			key: `kpi-${extra.id}`,
+			tw: "bg-surface rounded-xl px-3.5 py-2.5 gap-0.5 min-w-0"
+		}, T(extraLabel(extra, lang), { tw: "text-[11px] text-textMuted truncate" }), T(extraValue(extra), { tw: `text-[18px] font-semibold tabular-nums truncate ${extra.tone === "muted" ? "text-textMuted" : "text-text"}` }))))
+	};
+}
+function cycleTrendChart(item, window, lang, height, legend) {
+	const now = Date.now();
+	const resetsAt = window.resetsAt;
+	const start = resetsAt - window.span;
+	const fc = forecastWindow(item.id, window, now);
+	const tr = windowTrend(item.id, window);
+	const point = (ts, used) => {
+		const left = remainingPct(used);
+		return {
+			x: ts,
+			y: left,
+			valueLabel: pct(left)
+		};
+	};
+	const storedSamples = (tr?.samples ?? []).filter((s) => s.ts > start && s.ts < now);
+	const leftPoints = [
+		point(start, 0),
+		...storedSamples.map((s) => point(s.ts, s.used)),
+		point(now, window.used)
+	];
+	const series = [{
+		name: t(lang, "剩余", "Left"),
+		color: stale(item) ? "textMuted" : toneToken(level(window.used)),
+		fill: {
+			from: .22,
+			to: 0
+		},
+		points: leftPoints
+	}, {
+		name: t(lang, "均匀节奏", "Even pace"),
+		color: "textMuted",
+		dashed: true,
+		points: [point(start, 0), point(resetsAt, 100)]
+	}];
+	if (fc && !fc.full && fc.rate > 0) series.push({
+		name: t(lang, "速度预测", "Forecast"),
+		color: fc.runsOutAt ? "warning" : "success",
+		dashed: true,
+		points: [point(now, window.used), point(fc.runsOutAt ?? resetsAt, fc.runsOutAt ? 100 : fc.atReset)]
+	});
+	return h("Chart", {
+		type: "line",
+		height,
+		fillWidth: true,
+		xKind: "time",
+		xDomain: [start, resetsAt],
+		yDomain: [0, 100],
+		xTicks: 4,
+		yTicks: 3,
+		curve: "linear",
+		legend,
+		hover: true,
+		appear: false,
+		strokeWidth: 1.75,
+		label: `${item.name} ${windowLabel(window, lang)}`,
+		series
+	});
+}
+function pastPeriodsChart(item, window, lang) {
+	const past = windowTrend(item.id, window)?.past ?? [];
+	if (!past.length) return null;
+	const isDaily = (window.span ?? 0) >= DAY;
+	const title = isRemainingMode() ? t(lang, "往期剩余", "Past cycles left") : t(lang, "往期峰值", "Past periods");
+	const seriesName = isRemainingMode() ? t(lang, "结束剩余", "Left at end") : t(lang, "峰值已用", "Peak used");
+	return h("Column", { tw: "gap-1.5 min-w-0" }, h("Row", { tw: "items-center justify-between gap-2" }, T(title, { tw: "text-[11px] font-medium text-textMuted" }), T(t(lang, `近 ${past.length} 期`, `Last ${past.length}`), { tw: "text-[11px] text-textMuted tabular-nums" })), h("Chart", {
+		type: "bar",
+		height: 66,
+		fillWidth: true,
+		xKind: "category",
+		labels: past.map((p) => isDaily ? shortDate(p.cycle) : hhmm(p.cycle)),
+		yDomain: [0, 100],
+		yTicks: 2,
+		appear: false,
+		hover: true,
+		label: title,
+		series: [{
+			name: seriesName,
+			color: "accent",
+			points: past.map((p, idx) => {
+				const val = shownPct(p.used);
+				return {
+					x: idx,
+					y: val,
+					valueLabel: pct(val)
+				};
+			})
+		}]
+	}));
+}
+function detailTrendSection(item, selectedKey, lang) {
+	const trendable = item.windows.filter((w) => isTrendable(w));
+	if (!trendable.length) return null;
+	const fallback = sortByUrgency(trendable.map((window) => ({
+		item,
+		window
+	})))[0].window;
+	const active = trendable.find((w) => windowKey(item.id, w) === selectedKey) ?? fallback;
+	const activeKey = windowKey(item.id, active);
+	const summary = forecastSummary(item, active, lang);
+	const passed = elapsed(active);
+	const switchable = orderedWindows(trendable).slice(0, 3);
+	const multiWindow = item.windows.length > 1;
+	const trendMetaParts = [];
+	if (!isRemainingMode()) trendMetaParts.push(t(lang, `剩 ${pct(remainingPct(active.used))}`, `${pct(remainingPct(active.used))} left`));
+	if (passed !== null) trendMetaParts.push(t(lang, `已过 ${Math.round(passed)}%`, `${Math.round(passed)}% elapsed`));
+	return h("Column", { tw: "px-4 py-3 gap-2 min-w-0" }, h("Row", { tw: "items-center gap-2 min-w-0" }, T(t(lang, "剩余趋势", "Remaining trend"), { tw: "text-[12px] font-semibold flex-1 min-w-0 truncate" }), switchable.length > 1 ? h("Segmented", {
+		key: `detail-win:${item.id}`,
+		items: switchable.map((w) => ({
+			label: shortWindowLabel(w, lang),
+			value: windowKey(item.id, w)
+		})),
+		value: activeKey,
+		onChange: (value) => selectProviderWindow(item.id, value)
+	}) : trendMetaParts.length ? T(trendMetaParts.join(" · "), { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null), multiWindow ? h("Row", {
+		tw: "items-center gap-2 min-w-0",
+		height: 16
+	}, T(summary.text, { tw: `flex-1 min-w-0 text-[11px] font-medium truncate ${summary.tone === "danger" ? "text-danger" : summary.tone === "warning" ? "text-warning" : summary.tone === "success" ? "text-success" : "text-textMuted"}` }), trendMetaParts.length ? T(trendMetaParts.join(" · "), { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null) : null, cycleTrendChart(item, active, lang, 122, true), pastPeriodsChart(item, active, lang));
+}
+function detailHeader(item, lang, showBack) {
+	const url = urlOf(item);
+	const subLabel = subLabelOf(item);
+	const headerStatus = item.status === "error" ? {
+		text: item.updatedAt ? t(lang, `刷新失败 · ${when(item.updatedAt, lang)}`, `Refresh failed · ${when(item.updatedAt, lang)}`) : item.error ?? t(lang, "获取失败", "Fetch failed"),
+		tone: "warning"
+	} : null;
+	const actions = [
+		item.kind === "relay" && item.relayId ? iconButton("edit", () => openEditRelay(item.relayId), {
+			key: `detail-edit:${item.id}`,
+			tooltip: t(lang, `编辑 ${item.name}`, `Edit ${item.name}`)
+		}) : null,
+		url ? iconButton("external", () => $metrix.openURL(url), {
+			key: `detail-open-url:${item.id}`,
+			tooltip: item.kind === "relay" ? t(lang, `打开 ${url}`, `Open ${url}`) : t(lang, "打开配额页", "Open usage page")
+		}) : null,
+		iconButton("refresh", () => {
+			if (item.kind === "relay" && item.relayId) refreshRelay(item.relayId);
+			else refresh();
+		}, {
+			key: `detail-refresh:${item.id}`,
+			tooltip: t(lang, "刷新", "Refresh"),
+			spin: loading
+		})
+	];
+	const badge = subLabel ? T(subLabel, { tw: "text-[11px] font-medium text-textMuted bg-surface rounded px-1.5 py-0.5 shrink-0 max-w-[96px] truncate" }) : null;
+	return topbar(item.name, headerStatus, actions, showBack ? [iconButton("back", closeDetail, {
+		key: "detail-back",
+		tooltip: t(lang, "返回", "Back")
+	})] : [], badge, providerIcon(item, 16));
+}
+function detailBody(item, selectedKey, lang) {
+	const trendableCount = item.windows.filter((w) => isTrendable(w)).length;
+	const overview = detailSummaryOverview(item, lang);
+	const ringSet = new Set(overview.ringWindows);
+	const remainingWindows = orderedWindows(item.windows).filter((w) => !ringSet.has(w));
+	const extras = item.windows.length > 0 ? item.extras ?? [] : (item.extras ?? []).slice(4);
+	const hasOverview = Boolean(overview.node);
+	const hasBreakdown = remainingWindows.length > 0 || extras.length > 0;
+	return h("Column", { tw: "pb-2 min-w-0" }, item.status === "error" ? h("Row", { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" }, Icon("alert", 14, "warning"), T(item.error ?? t(lang, "获取失败", "Fetch failed"), {
+		tw: "flex-1 min-w-0 text-[11px] text-warning leading-snug",
+		wrap: true
+	})) : null, overview.node, hasOverview && trendableCount > 0 ? divider() : null, detailTrendSection(item, selectedKey, lang), hasBreakdown && (hasOverview || trendableCount > 0) ? divider() : null, hasBreakdown ? h("Column", { tw: "pt-3 pb-1 min-w-0" }, T(remainingWindows.length ? t(lang, "其余限额与明细", "Other limits & breakdown") : t(lang, "账户明细", "Account breakdown"), { tw: "px-4 pb-1 text-[11px] font-medium text-textMuted" }), ...remainingWindows.map((window) => windowRow(item, window, lang)), ...extras.map((extra) => extraRow(item, extra, lang))) : null);
+}
+function detailSubmenu(item, lang) {
+	const selectedKey = selectedWindows[item.id] ?? "";
+	return h("Column", {
+		fillWidth: true,
+		minWidth: 0,
+		minHeight: 0,
+		textColor: "text"
+	}, detailHeader(item, lang, false), h("Scroll", {
+		grow: 1,
+		minHeight: 0,
+		fillWidth: true
+	}, detailBody(item, selectedKey, lang)));
+}
+function renderDetailFallback(item, selectedKey, lang) {
+	return panel(PANEL_WIDTH, null, null, [detailHeader(item, lang, true), h("Scroll", { tw: "grow min-h-0 w-full" }, detailBody(item, selectedKey, lang))], { shortcuts: {
+		Escape: closeDetail,
+		"CmdOrCtrl+R": () => {
+			if (item.kind === "relay" && item.relayId) refreshRelay(item.relayId);
+			else refresh();
+		}
+	} });
+}
+function providerContextMenu(item, lang) {
+	const url = urlOf(item);
+	const menu = [];
+	if (url) menu.push({
+		label: item.kind === "relay" ? t(lang, "打开站点", "Open site") : t(lang, "打开配额页", "Open usage page"),
+		onClick: () => $metrix.openURL(url)
+	});
+	if (canClipboard) menu.push({
+		label: t(lang, "复制摘要", "Copy summary"),
+		onClick: () => copyProviderSummary(item, lang)
+	});
+	if (item.kind === "relay" && item.relayId) {
+		const relayId = item.relayId;
+		if (menu.length) menu.push({ separator: true });
+		menu.push({
+			label: t(lang, "编辑中转站", "Edit relay"),
+			onClick: () => openEditRelay(relayId)
+		});
+	}
+	return menu.length ? menu : void 0;
+}
+function providerHeaderContent(item, lang) {
+	const subLabel = subLabelOf(item);
+	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}` : item.error ?? t(lang, "获取失败", "Fetch failed"), {
+		tw: "min-w-0 text-right text-[11px] text-warning truncate",
+		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : item.error
+	}) : item.status === "loading" && !hasMetrics(item) ? T(t(lang, "读取中…", "Reading…"), { tw: "shrink-0 text-right text-[11px] text-textMuted" }) : null;
+	return h("Row", {
+		tw: "items-center gap-2 min-w-0",
+		fillWidth: true
+	}, providerIcon(item, 16), h("Row", { tw: "flex-1 min-w-0 items-center gap-2" }, T(item.name, { tw: "text-[13px] font-semibold truncate min-w-0" }), subLabel ? T(subLabel, { tw: "text-[11px] text-textMuted truncate shrink-0 max-w-[92px]" }) : null), trailing);
 }
 function providerHeader(item, lang) {
-	const url = urlOf(item);
-	const typeTag = item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : void 0;
-	const subLabel = item.plan ?? (typeTag && typeTag.toLowerCase() !== item.name.toLowerCase() ? typeTag : void 0);
-	const errorBadge = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}` : item.error ?? t(lang, "获取失败", "Fetch failed"), {
-		tw: "flex-1 min-w-0 text-right text-[11px] text-warning truncate",
-		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : item.error
-	}) : item.status === "loading" && !hasMetrics(item) ? T(t(lang, "读取中…", "Reading…"), { tw: "flex-1 min-w-0 text-right text-[11px] text-textMuted" }) : h("Spacer");
-	const lead = h(url ? "ButtonBase" : "Row", {
-		key: `${item.id}:head`,
+	const tip = canSubmenu ? t(lang, "悬停或点击弹出趋势与详情 · 右键更多操作", "Hover or click for trends & details · right-click for actions") : t(lang, "查看历史趋势与详情", "View history trends & details");
+	const contextMenu = providerContextMenu(item, lang);
+	const interactive = canSubmenu ? h("MenuItem", {
+		key: `open-detail:${item.id}`,
+		label: item.name,
+		tooltip: tip,
+		trigger: "hover",
+		placement: "auto",
+		submenuWidth: SUBMENU_WIDTH,
+		showChevron: true,
+		submenu: detailSubmenu(item, lang),
+		...contextMenu ? { contextMenu } : {}
+	}, providerHeaderContent(item, lang)) : h("ButtonBase", {
+		key: `open-detail:${item.id}`,
 		label: item.name,
 		fontWeight: 400,
-		tw: `flex-row flex-1 min-w-0 items-center gap-2.5 px-4 py-2 ${url ? "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed" : ""}`,
-		...url ? {
-			tooltip: item.kind === "relay" ? t(lang, `打开 ${item.url}`, `Open ${item.url}`) : t(lang, "打开配额页", "Open usage page"),
-			onClick: () => $metrix.openURL(url)
-		} : {}
-	}, providerIcon(item, 16), T(item.name, { tw: "text-[13px] font-semibold shrink-0" }), subLabel ? T(subLabel, { tw: "text-[11px] text-textMuted truncate shrink-0" }) : null, errorBadge);
-	if (item.kind !== "relay" || !item.relayId) return lead;
-	const relayId = item.relayId;
-	return h("Row", {
+		tooltip: tip,
+		fillWidth: true,
+		...contextMenu ? { contextMenu } : {},
+		tw: "flex-row items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
+		onClick: () => openDetail(item.id)
+	}, providerHeaderContent(item, lang), Icon("chevronRight", 13, "textMuted"));
+	return h("Box", {
 		key: item.id,
-		tw: "items-center pr-2 min-w-0"
-	}, lead, iconButton("edit", () => openEditRelay(relayId), { tooltip: t(lang, `编辑 ${item.name}`, `Edit ${item.name}`) }));
+		tw: "px-2 min-w-0",
+		fillWidth: true
+	}, interactive);
 }
-function providerBlock(item, lang) {
-	const windows = byUse(item.windows);
-	const hidden = windows.slice(VISIBLE_WINDOWS);
+function providerBlock(item, index, lang) {
+	const windows = orderedWindows(item.windows);
+	const hidden = byUse(windows.slice(VISIBLE_WINDOWS));
 	const extras = item.extras ?? [];
-	return [
-		providerHeader(item, lang),
-		...windows.slice(0, VISIBLE_WINDOWS).map((window) => windowRow(item, window, lang)),
-		hidden.length ? T(t(lang, `另 ${hidden.length} 项 ≤ ${pct(hidden[0].used)}`, `${hidden.length} more ≤ ${pct(hidden[0].used)}`), { tw: "px-4 pt-0.5 text-[11px] text-textMuted" }) : null,
-		...extras.map((extra) => extraRow(item, extra, lang))
-	].filter((node) => node !== null);
+	const overflowLabel = hidden.length ? isRemainingMode() ? t(lang, `另 ${hidden.length} 项 ≥ ${pct(remainingPct(hidden[0].used))} · 查看全部与趋势`, `${hidden.length} more ≥ ${pct(remainingPct(hidden[0].used))} · view all & trends`) : t(lang, `另 ${hidden.length} 项 ≤ ${pct(hidden[0].used)} · 查看全部与趋势`, `${hidden.length} more ≤ ${pct(hidden[0].used)} · view all & trends`) : "";
+	const overflowNode = hidden.length ? h("Box", {
+		tw: "px-2 min-w-0",
+		fillWidth: true
+	}, canSubmenu ? h("MenuItem", {
+		key: `more:${item.id}`,
+		label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
+		trigger: "hover",
+		placement: "auto",
+		submenuWidth: SUBMENU_WIDTH,
+		showChevron: true,
+		submenu: detailSubmenu(item, lang)
+	}, T(overflowLabel, { tw: "text-[11px] text-textMuted truncate" })) : h("ButtonBase", {
+		key: `more:${item.id}`,
+		label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
+		fontWeight: 400,
+		fillWidth: true,
+		tw: "flex-row items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
+		onClick: () => openDetail(item.id)
+	}, T(overflowLabel, { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }), Icon("chevronRight", 12, "textMuted"))) : null;
+	return h("Column", {
+		key: `provider-block:${item.id}`,
+		tw: index === 0 ? "pt-1 pb-2 min-w-0" : "py-2 min-w-0"
+	}, providerHeader(item, lang), ...windows.slice(0, VISIBLE_WINDOWS).map((window) => windowRow(item, window, lang)), overflowNode, ...extras.map((extra) => extraRow(item, extra, lang)));
 }
-function unconnectedRow(item, lang) {
+function connectGuideRow(item, lang) {
 	const builtinId = item.id;
 	const message = item.status === "loading" ? t(lang, "读取中…", "Reading…") : item.status === "error" ? item.error ?? t(lang, "获取失败", "Fetch failed") : hint(builtinId, lang);
 	return h("Row", {
 		key: item.id,
 		tw: "items-center gap-3 px-4 py-1.5 min-w-0",
-		tooltip: hint(builtinId, lang)
+		tooltip: hintTooltip(builtinId, lang)
 	}, providerIcon(item, 14, true), T(item.name, { tw: "text-[12px] text-textMuted w-[64px] shrink-0" }), T(message, { tw: `flex-1 min-w-0 text-[11px] truncate ${item.status === "error" ? "text-warning" : "text-textMuted"}` }));
+}
+function skeletonBlock() {
+	const bone = (w, hgt) => h("Box", {
+		...w === "full" ? { fillWidth: true } : { width: w },
+		height: hgt,
+		radius: hgt / 2,
+		background: "surfaceHover"
+	});
+	return h("Column", { tw: "px-4 py-3 gap-4" }, ...[0, 1].map((idx) => h("Column", {
+		key: `sk-${idx}`,
+		tw: "gap-2.5"
+	}, h("Row", { tw: "items-center gap-2" }, bone(16, 16), bone(92, 12)), bone("full", 6), bone("full", 6))));
 }
 function fieldBlock(label, control, helper) {
 	return h("Column", { tw: "gap-1 min-w-0" }, T(label, { tw: "text-[11px] font-medium text-textMuted" }), control, helper ? T(helper, {
@@ -2454,12 +3326,13 @@ function renderRelayForm(lang) {
 	};
 	const tokenLabel = isNewApi ? t(lang, "访问令牌 / API Key", "Access token / API key") : "API Key";
 	const tokenPlaceholder = draft.hasSavedToken ? t(lang, "留空保持已保存的密钥", "Leave blank to keep saved key") : isNewApi ? t(lang, "系统令牌或 sk-...", "System token or sk-...") : isOpenRouter ? "sk-or-v1-..." : "sk-...";
-	return panel(380, (isNewApi ? 475 : 425) + (formError ? 32 : 0), LOOK, [
+	return panel(PANEL_WIDTH, (isNewApi ? 478 : 428) + (formError ? 32 : 0), null, [
 		topbar(isEditing ? t(lang, "编辑中转站", "Edit relay") : t(lang, "添加中转站", "Add relay"), { text: relayHint(draft.type, lang) }, [], [iconButton("back", closeRelayForm, {
+			key: "relay-back",
 			tooltip: t(lang, "返回", "Back"),
 			disabled: busy
 		})]),
-		h("Scroll", { tw: "flex-1 min-h-0" }, h("Column", { tw: "px-4 pb-3 gap-3 min-w-0" }, fieldBlock(t(lang, "类型", "Type"), h("Segmented", {
+		h("Scroll", { tw: "grow min-h-0 w-full" }, h("Column", { tw: "px-4 pb-3 gap-3 min-w-0" }, fieldBlock(t(lang, "类型", "Type"), h("Row", { tw: "items-center" }, h("Segmented", {
 			key: "relay-type",
 			items: RELAY_TYPES.map((type) => ({
 				label: lang === "zh" && type === "generic" ? RELAY_META[type].zhLabel : RELAY_META[type].label,
@@ -2470,7 +3343,7 @@ function renderRelayForm(lang) {
 			onChange: (value) => {
 				if (value === "sub2api" || value === "newapi" || value === "openrouter" || value === "generic") setRelayDraftType(value);
 			}
-		})), fieldBlock(t(lang, "中转站地址", "Base URL"), h("TextInput", {
+		}))), fieldBlock(t(lang, "中转站地址", "Base URL"), h("TextInput", {
 			key: "relay-base-url",
 			value: draft.baseUrl,
 			placeholder: isOpenRouter ? OPENROUTER_DEFAULT_BASE_URL : "https://api.example.com",
@@ -2513,7 +3386,7 @@ function renderRelayForm(lang) {
 			wrap: true
 		}) : null)),
 		divider(),
-		h("Row", { tw: "items-center gap-2 px-4 py-2.5 shrink-0" }, isEditing && draft.editingId ? draft.confirmDelete ? h("Button", {
+		h("Row", { tw: "items-center gap-2 px-4 py-3 shrink-0" }, isEditing && draft.editingId ? draft.confirmDelete ? h("Button", {
 			key: "relay-confirm-delete",
 			textColor: "danger",
 			disabled: busy,
@@ -2533,104 +3406,339 @@ function renderRelayForm(lang) {
 		}, busy ? t(lang, "保存中…", "Saving…") : t(lang, "保存", "Save")))
 	], { shortcuts: { Escape: closeRelayForm } });
 }
+function modeToggleButton(lang) {
+	const label = isRemainingMode() ? t(lang, "余额", "Left") : t(lang, "用量", "Used");
+	return h("ButtonBase", {
+		key: "toggle-display-mode",
+		label,
+		tooltip: isRemainingMode() ? t(lang, "当前显示余额（剩余），点击切换为用量（已用）", "Showing balance (remaining) · click to show usage") : t(lang, "当前显示用量（已用），点击切换为余额（剩余）", "Showing usage (used) · click to show balance"),
+		width: 44,
+		height: 28,
+		center: true,
+		tw: "rounded-lg bg-surface shrink-0 cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
+		onClick: toggleDisplayMode
+	}, T(label, { tw: "text-[11px] font-medium text-textMuted" }));
+}
 function renderPanel(lang) {
-	if (formPhase !== "closed" && formDraft) return renderRelayForm(lang);
+	const currentPage = page;
+	if ((currentPage.kind === "relayForm" || formPhase !== "closed") && formDraft) return renderRelayForm(lang);
+	if (!canSubmenu && currentPage.kind === "detail") {
+		const target = items.find((item) => item.id === currentPage.providerId);
+		if (target) return renderDetailFallback(target, selectedWindows[target.id] ?? currentPage.windowKey, lang);
+	}
 	const shown = connected();
-	const rest = items.filter((item) => item.kind === "builtin" && !hasMetrics(item));
-	const windowRows = shown.reduce((sum, item) => sum + Math.min(VISIBLE_WINDOWS, item.windows.length) + (item.windows.length > VISIBLE_WINDOWS ? .5 : 0) + (item.extras?.reduce((acc, extra) => acc + (extra.used !== void 0 ? 1 : .55), 0) ?? 0), 0);
-	const height = 68 + shown.length * 46 + windowRows * 42 + (rest.length ? 32 + rest.length * 30 : 0);
-	const blocks = shown.flatMap((item, index) => [index ? divider() : null, ...providerBlock(item, lang)]);
-	return panel(380, Math.min(560, Math.max(220, Math.round(height))), LOOK, [topbar(t(lang, "AI 用量", "AI usage"), verdict(lang), [iconButton("plus", openAddRelay, {
-		key: "add-relay",
-		tooltip: t(lang, "添加中转站", "Add relay")
-	}), iconButton("refresh", () => void refresh(), {
-		key: "refresh-all",
-		tooltip: updatedAt ? t(lang, `刷新 · 上次 ${when(updatedAt, lang)}`, `Refresh · last ${when(updatedAt, lang)}`) : t(lang, "刷新", "Refresh"),
-		disabled: loading
-	})]), h("Scroll", { tw: "flex-1 min-h-0" }, h("Column", { tw: "pb-3 gap-1" }, ...blocks, rest.length ? section(shown.length ? t(lang, "未连接", "Not connected") : t(lang, "连接方法", "How to connect")) : null, ...rest.map((item) => unconnectedRow(item, lang))))], { shortcuts: {
+	const unconnectedBuiltins = items.filter((item) => item.kind === "builtin" && !hasMetrics(item));
+	const initialLoading = !shown.length && loading && items.every((item) => item.status === "loading");
+	const blocks = shown.flatMap((item, index) => [index ? divider() : null, providerBlock(item, index, lang)]);
+	return panel(PANEL_WIDTH, null, null, [topbar(t(lang, "AI 用量", "AI usage"), verdict(lang), [
+		shown.length ? modeToggleButton(lang) : null,
+		iconButton("plus", openAddRelay, {
+			key: "add-relay",
+			label: t(lang, "添加中转站", "Add relay"),
+			tooltip: t(lang, `添加中转站 (${shortcutHint("N")})`, `Add relay (${shortcutHint("N")})`)
+		}),
+		iconButton("refresh", () => void refresh(), {
+			key: "refresh-all",
+			label: t(lang, "刷新", "Refresh"),
+			tooltip: updatedAt ? t(lang, `刷新 (${shortcutHint("R")}) · 上次 ${when(updatedAt, lang)}`, `Refresh (${shortcutHint("R")}) · last ${when(updatedAt, lang)}`) : t(lang, `刷新 (${shortcutHint("R")})`, `Refresh (${shortcutHint("R")})`),
+			spin: loading
+		})
+	]), h("Scroll", { tw: "grow min-h-0 w-full" }, initialLoading ? skeletonBlock() : shown.length ? h("Column", { tw: "pb-2 min-w-0" }, ...blocks) : h("Column", { tw: "pt-1 pb-2 min-w-0" }, T(t(lang, "连接方法", "How to connect"), { tw: "px-4 pt-1 pb-1.5 text-[11px] font-medium text-textMuted" }), ...unconnectedBuiltins.map((item) => connectGuideRow(item, lang)), canAddRelays ? h("Column", { tw: "pt-2.5 min-w-0" }, divider(), h("Box", {
+		tw: "px-2 pt-2.5 min-w-0",
+		fillWidth: true
+	}, h("ButtonBase", {
+		key: "empty-add-relay",
+		label: t(lang, "添加自定义中转站", "Add custom relay"),
+		fontWeight: 400,
+		fillWidth: true,
+		tw: "flex-row items-center gap-2.5 px-2 py-2 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
+		onClick: openAddRelay
+	}, Icon("plus", 14, "accent"), T(t(lang, "添加自定义中转站", "Add custom relay"), { tw: "text-[12px] font-medium text-accent" }), T("sub2api · New API · OpenRouter", { tw: "flex-1 min-w-0 text-right text-[11px] text-textMuted truncate" }), Icon("chevronRight", 13, "textMuted")))) : null))], { shortcuts: {
 		"CmdOrCtrl+R": () => void refresh(),
 		"CmdOrCtrl+N": openAddRelay
 	} });
 }
+function isActionableError(item, anyConnected) {
+	if (item.status !== "error") return false;
+	if (item.kind === "relay" || hasMetrics(item)) return true;
+	return !anyConnected;
+}
+function charUnits(ch) {
+	if (ch.charCodeAt(0) > 127) return 1.05;
+	if (ch === " " || ch === "." || ch === ":" || ch === "," || ch === "·") return .36;
+	if (ch >= "0" && ch <= "9") return .64;
+	if (ch >= "A" && ch <= "Z") return .68;
+	return .56;
+}
+function truncateUnits(raw, maxUnits) {
+	let units = 0;
+	let out = "";
+	for (const ch of raw.trim()) {
+		const w = charUnits(ch);
+		if (units + w > maxUnits) return `${out.trimEnd()}…`;
+		units += w;
+		out += ch;
+	}
+	return out;
+}
+function measureTrayText(text, fontSize) {
+	let units = 0;
+	for (const ch of text) units += charUnits(ch);
+	return Math.ceil(units * fontSize) + 4;
+}
+function trayShortName(name) {
+	return truncateUnits(name, 5.2);
+}
+function trayProviderSvg(item) {
+	if (item.kind === "builtin") {
+		const brand = BUILTIN_BRANDS[item.id];
+		if (brand) return brandSvg(brand, "currentColor");
+	}
+	return RELAY_MARK;
+}
+function trayWindowsOf(item) {
+	if (!item.windows.length) return null;
+	const primaries = item.windows.filter((w) => !w.name && w.span).toSorted((a, b) => (a.span ?? 0) - (b.span ?? 0));
+	if (primaries.length >= 2) return [primaries[0], primaries[1]];
+	if (primaries.length === 1) {
+		const rest = byUse(item.windows.filter((w) => w !== primaries[0]));
+		return rest.length ? [primaries[0], rest[0]] : [primaries[0]];
+	}
+	const ranked = byUse(item.windows);
+	return ranked.length >= 2 ? [ranked[0], ranked[1]] : [ranked[0]];
+}
+function compactTrayBalance(raw) {
+	const m = raw.trim().match(/^([^0-9-]*)(-?\d+(?:,\d+)*(?:\.\d+)?)$/);
+	if (!m) return truncateUnits(raw, 5);
+	const prefix = m[1] ?? "";
+	const val = Number(m[2].replaceAll(",", ""));
+	if (!Number.isFinite(val)) return truncateUnits(raw, 5);
+	const abs = Math.abs(val);
+	if (abs >= 1e6) return `${prefix}${(val / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+	if (abs >= 1e3) return `${prefix}${(val / 1e3).toFixed(abs >= 1e4 ? 0 : 1).replace(/\.0$/, "")}k`;
+	if (abs >= 100) return `${prefix}${Math.round(val)}`;
+	return `${prefix}${val.toFixed(1).replace(/\.0$/, "")}`;
+}
+function buildTrayContent(shown, plainTitle) {
+	const padX = 2;
+	const packSingle = (svg, label) => {
+		const icon = canTrayContentIcon ? h("Icon", {
+			svg,
+			width: 14,
+			height: 14,
+			fontSize: 14
+		}) : null;
+		const textW = measureTrayText(label, 12);
+		return h("Row", {
+			width: Math.max(16, Math.min(240, Math.round(4 + (icon ? 17 : 0) + textW))),
+			height: 22,
+			gap: 3,
+			paddingX: padX,
+			alignItems: "center"
+		}, icon, h("Text", {
+			text: label,
+			fontSize: 12,
+			fontWeight: 600
+		}));
+	};
+	const activeProviders = shown.filter((item) => hasMetrics(item) && !stale(item));
+	const trayItems = activeProviders.length ? activeProviders : shown.filter(hasMetrics);
+	if (trayStyle === "compact" || !trayItems.length) return packSingle(MARK, truncateUnits(plainTitle, 8));
+	const itemGap = 9;
+	const innerGap = 2;
+	const iconSize = 14;
+	const maxWidth = 240;
+	const maxBytes = 3800;
+	const cells = [];
+	let totalW = 4;
+	let usedBytes = 0;
+	for (const item of trayItems) {
+		const wins = trayWindowsOf(item);
+		const extra = !wins ? summaryExtra(item) : void 0;
+		if (!wins && !extra) continue;
+		const svg = canTrayContentIcon ? trayProviderSvg(item) : "";
+		let reading;
+		let readingW;
+		let readingBytes;
+		if (wins) {
+			const topStr = pct(shownPct(wins[0].used));
+			if (wins[1]) {
+				const botStr = pct(shownPct(wins[1].used));
+				const prefix = canTrayContentIcon ? "" : `${truncateUnits(item.name, 2.4)} `;
+				const line1 = `${prefix}${topStr}`;
+				const line2 = `${prefix}${botStr}`;
+				readingW = canTrayContentIcon ? 25 : Math.max(measureTrayText(line1, 9.5), measureTrayText(line2, 9.5)) - 2;
+				readingBytes = line1.length + line2.length;
+				reading = h("Column", {
+					width: readingW,
+					height: 22,
+					justify: "space-between",
+					alignItems: canTrayContentIcon ? "end" : "start",
+					paddingY: 1
+				}, h("Text", {
+					text: line1,
+					fontSize: 9.5,
+					fontWeight: 600
+				}), h("Text", {
+					text: line2,
+					fontSize: 9.5,
+					fontWeight: 500
+				}));
+			} else {
+				const label = canTrayContentIcon ? topStr : `${truncateUnits(item.name, 3)} ${topStr}`;
+				readingW = canTrayContentIcon ? 30 : measureTrayText(label, 11.5) - 2;
+				readingBytes = label.length;
+				reading = h("Row", {
+					width: readingW,
+					height: 22,
+					alignItems: "center",
+					justify: "start"
+				}, h("Text", {
+					text: label,
+					fontSize: 11.5,
+					fontWeight: 600
+				}));
+			}
+		} else {
+			const rawVal = compactTrayBalance(extraValue(extra));
+			const label = canTrayContentIcon ? rawVal : `${truncateUnits(item.name, 3)} ${rawVal}`;
+			readingW = measureTrayText(label, 11) - 2;
+			readingBytes = label.length;
+			reading = h("Text", {
+				text: label,
+				fontSize: 11,
+				fontWeight: 600
+			});
+		}
+		const cellW = (canTrayContentIcon ? 16 : 0) + readingW;
+		const cellBytes = svg.length + readingBytes;
+		const addedW = (cells.length ? itemGap : 0) + cellW;
+		if (cells.length > 0 && (totalW + addedW > maxWidth || usedBytes + cellBytes > maxBytes)) break;
+		const cell = h("Row", {
+			width: cellW,
+			height: 22,
+			gap: innerGap,
+			alignItems: "center"
+		}, canTrayContentIcon ? h("Icon", {
+			svg,
+			width: iconSize,
+			height: iconSize,
+			fontSize: iconSize
+		}) : null, reading);
+		cells.push(cell);
+		totalW += addedW;
+		usedBytes += cellBytes;
+	}
+	if (!cells.length) return packSingle(MARK, truncateUnits(plainTitle, 8));
+	return h("Row", {
+		width: Math.max(16, Math.min(maxWidth, Math.round(totalW))),
+		height: 22,
+		gap: itemGap,
+		paddingX: padX,
+		alignItems: "center"
+	}, ...cells);
+}
 function trayView(lang) {
 	const fresh = currentItems();
-	const hasWindowData = fresh.some((item) => item.windows.length > 0);
-	const balanceFallback = fresh.map((item) => summaryExtra(item)).find((extra) => Boolean(extra?.value));
-	const failed = items.filter((item) => item.status === "error" || hasMetrics(item) && freshness(item.updatedAt ?? 0, 3e5, lang).stale);
+	const shown = connected();
+	const anyConnected = shown.some(hasMetrics);
+	const top = urgentPairs(fresh)[0];
+	const balanceItem = fresh.find((item) => Boolean(summaryExtra(item)));
+	const balanceFallback = balanceItem && summaryExtra(balanceItem) ? {
+		item: balanceItem,
+		extra: summaryExtra(balanceItem)
+	} : void 0;
+	const failed = items.filter((item) => isActionableError(item, anyConnected) || hasMetrics(item) && freshness(item.updatedAt ?? 0, 3e5, lang).stale);
+	const distinctProviders = new Set(fresh.filter(hasMetrics).map((i) => i.id)).size;
+	const plainTitle = loading && !updatedAt ? "…" : top ? trayStyle === "rich" && distinctProviders > 1 ? `${trayShortName(top.item.name)} ${pct(shownPct(top.window.used))}` : pct(shownPct(top.window.used)) : balanceFallback ? extraValue(balanceFallback.extra) : "—";
+	const tooltipSource = shown.length ? shown : items;
 	return {
-		title: loading && !updatedAt ? "…" : hasWindowData ? pct(maxUsed()) : balanceFallback ? balanceFallback.value : "—",
+		title: plainTitle,
+		...canTrayContent ? { content: buildTrayContent(shown, plainTitle) } : {},
 		error: failed.length ? t(lang, `${failed.length} 家配额未更新`, `${failed.length} providers could not update`) : "",
-		tooltip: items.map((item) => {
+		tooltip: tooltipSource.map((item) => {
 			const extra = summaryExtra(item);
-			const summary = item.windows.length ? `${pct(peakOf(item))} ${t(lang, "已用", "used")}` : extra ? `${extraLabel(extra, lang)} ${extra.value}` : "—";
+			const summary = item.windows.length ? `${pct(shownPct(peakOf(item)))} ${modeWord(lang)}` : extra ? `${extraLabel(extra, lang)} ${extraValue(extra)}` : "—";
 			const suffix = item.status === "error" ? t(lang, "（获取失败）", " (fetch failed)") : "";
 			return `${item.name}: ${summary}${suffix}`;
 		}).join("\n"),
 		menu: [
 			{
-				label: t(lang, "刷新", "Refresh"),
-				onClick: () => void refresh(),
-				disabled: loading
-			},
-			{
 				label: t(lang, "添加中转站", "Add relay"),
 				onClick: openAddRelay
 			},
-			{ separator: true },
-			...connected().filter((item) => Boolean(urlOf(item))).map((item) => ({
+			{
+				label: t(lang, "显示余额（剩余）", "Show remaining balance"),
+				checked: isRemainingMode(),
+				onClick: toggleDisplayMode
+			},
+			...shown.some((item) => Boolean(urlOf(item))) ? [{ separator: true }, ...shown.filter((item) => Boolean(urlOf(item))).map((item) => ({
 				label: item.name,
 				onClick: () => $metrix.openURL(urlOf(item))
-			}))
+			}))] : []
 		]
 	};
 }
 function notchView(lang) {
 	const fresh = currentItems();
-	const pairs = fresh.flatMap((item) => item.windows.map((window) => ({
-		item,
-		window
-	}))).sort((a, b) => b.window.used - a.window.used);
-	const peak = pairs[0];
-	const balanceItem = !peak ? fresh.find((item) => summaryExtra(item)) : void 0;
-	const tone = peak ? level(peak.window.used) : "accent";
+	const pairs = urgentPairs(fresh);
+	const first = pairs[0];
+	const balanceItem = !first ? fresh.find((item) => summaryExtra(item)) : void 0;
+	const tone = first ? level(first.window.used) : "accent";
 	const textTone = tone === "accent" ? "text" : toneToken(tone);
 	let expanded;
 	if ($metrix.outputs?.().notch === "expanded") {
-		const shownPairs = pairs.slice(0, 4);
-		const balanceItems = fresh.filter((item) => !item.windows.length && summaryExtra(item)).slice(0, Math.max(0, 4 - shownPairs.length));
-		if (!shownPairs.length && !balanceItems.length) expanded = h("Column", {
-			padding: [14, 12],
-			fillWidth: true,
-			center: true
-		}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : t(lang, "尚未连接任何服务", "No services connected"), {
-			fontSize: 12,
-			textColor: "textMuted",
-			textAlign: "center"
-		}));
-		else expanded = h("Column", {
+		const shownPairs = pairs.slice(0, first && isTrendable(first.window) ? 3 : 4);
+		const balanceItems = fresh.filter((item) => !item.windows.length && summaryExtra(item)).slice(0, Math.max(0, 3 - shownPairs.length));
+		if (!shownPairs.length && !balanceItems.length) {
+			const anyError = items.find((item) => item.status === "error");
+			expanded = h("Column", {
+				padding: [14, 12],
+				fillWidth: true,
+				center: true
+			}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : anyError ? anyError.error ?? t(lang, "配额未更新", "Usage not updated") : t(lang, "尚未连接任何服务", "No services connected"), {
+				fontSize: 12,
+				textColor: anyError ? "warning" : "textMuted",
+				textAlign: "center"
+			}));
+		} else expanded = h("Column", {
 			gap: 10,
 			padding: [10, 12],
 			fillWidth: true
-		}, ...shownPairs.map(({ item, window }) => h("Column", {
-			gap: 4,
-			fillWidth: true
-		}, h("Row", {
-			gap: 6,
-			alignItems: "center",
-			fillWidth: true
-		}, T(`${item.name} · ${windowLabel(window, lang)}`, {
-			fontSize: 12,
-			fontWeight: 500,
-			singleLine: true,
-			grow: 1,
-			minWidth: 0
-		}), T(pct(window.used), {
-			fontSize: 12,
-			fontWeight: 650,
-			fontFeatures: "tnum",
-			textColor: level(window.used) === "accent" ? "text" : toneToken(level(window.used)),
-			shrink: 0
-		})), usageBar(window.used, level(window.used), elapsed(window)))), ...balanceItems.map((item) => {
+		}, ...shownPairs.map(({ item, window }) => {
+			const fc = forecastWindow(item.id, window);
+			const urgent = isUrgentPace(item, window);
+			const meta = fc?.full ? t(lang, "已满", "Full") : fc?.runsOutAt && urgent ? t(lang, `预计 ${compactTime(fc.runsOutAt)} 用完`, `Out ${compactTime(fc.runsOutAt)}`) : window.resetsAt ? compactTime(window.resetsAt) : "";
+			const wTone = level(window.used);
+			const barVal = shownPct(window.used);
+			return h("Column", {
+				gap: 4,
+				fillWidth: true
+			}, h("Row", {
+				gap: 6,
+				alignItems: "center",
+				fillWidth: true
+			}, T(`${item.name} · ${windowLabel(window, lang)}`, {
+				fontSize: 12,
+				fontWeight: 500,
+				singleLine: true,
+				grow: 1,
+				minWidth: 0
+			}), meta ? T(meta, {
+				fontSize: 11,
+				fontFeatures: "tnum",
+				textColor: fc?.full ? "danger" : fc?.runsOutAt && urgent ? "warning" : "textMuted",
+				shrink: 0
+			}) : null, T(pct(barVal), {
+				width: 38,
+				fontSize: 12,
+				fontWeight: 650,
+				fontFeatures: "tnum",
+				textAlign: "end",
+				textColor: wTone === "accent" ? "text" : toneToken(wTone),
+				shrink: 0
+			})), usageBar(barVal, wTone, paceTick(window)));
+		}), ...balanceItems.map((item) => {
 			const extra = summaryExtra(item);
 			return h("Row", {
 				gap: 6,
@@ -2642,15 +3750,15 @@ function notchView(lang) {
 				grow: 1,
 				minWidth: 0,
 				singleLine: true
-			}), T(`${extraLabel(extra, lang)} ${extra.value}`, {
+			}), T(`${extraLabel(extra, lang)} ${extraValue(extra)}`, {
 				fontSize: 12,
 				fontWeight: 600,
 				fontFeatures: "tnum",
 				shrink: 0
 			}));
-		}));
+		}), first && isTrendable(first.window) ? cycleTrendChart(first.item, first.window, lang, 78, false) : null);
 	}
-	const trailingText = peak ? pct(peak.window.used) : balanceItem ? summaryExtra(balanceItem).value : null;
+	const trailingText = first ? pct(shownPct(first.window.used)) : balanceItem ? extraValue(summaryExtra(balanceItem)) : null;
 	return {
 		compact: {
 			leading: h("Icon", {
@@ -2683,52 +3791,142 @@ function valueColor(item, used) {
 	const color = widgetColor(item, used);
 	return color === "accent" ? "primary" : color;
 }
-function widgetPeak({ item, window }, lang) {
-	return h("Column", { gap: 6 }, h("Row", {
+function widgetForecastLine({ item, window }, lang) {
+	const fc = forecastWindow(item.id, window);
+	if (fc?.full) return wText(window.resetsAt ? t(lang, `已满 · ${compactTime(window.resetsAt)} 重置`, `Full · ${compactTime(window.resetsAt)}`) : t(lang, "已达本周期上限", "Limit reached"), {
+		fontSize: 11,
+		fontWeight: 500,
+		color: "error"
+	});
+	if (fc?.runsOutAt && isUrgentPace(item, window)) return wText(t(lang, `预计 ${when(fc.runsOutAt, lang)} 用完`, `Runs out ${when(fc.runsOutAt, lang)}`), {
+		fontSize: 11,
+		fontWeight: 500,
+		color: "warning"
+	});
+	if (window.resetsAt) return wText(resetText(window, lang), {
+		fontSize: 11,
+		color: "secondary"
+	});
+	if (ahead(window)) return wText(t(lang, "用得快于时间进度", "Ahead of pace"), {
+		fontSize: 11,
+		fontWeight: 500,
+		color: "warning"
+	});
+	return null;
+}
+function widgetTrend({ item, window }, lang, height) {
+	if (!isTrendable(window)) return null;
+	const now = Date.now();
+	const resetsAt = window.resetsAt;
+	const span = window.span;
+	const start = resetsAt - span;
+	const fc = forecastWindow(item.id, window, now);
+	const steps = 33;
+	const tr = windowTrend(item.id, window);
+	const known = [
+		{
+			ts: start,
+			used: 0
+		},
+		...(tr?.samples ?? []).filter((s) => s.ts > start && s.ts < now),
+		{
+			ts: now,
+			used: window.used
+		}
+	];
+	const at = (ts) => {
+		const idx = known.findIndex((s) => s.ts >= ts);
+		if (idx <= 0) return known[Math.max(0, idx)].used;
+		const a = known[idx - 1];
+		const b = known[idx];
+		return a.used + (b.used - a.used) * (ts - a.ts) / (b.ts - a.ts || 1);
+	};
+	const times = Array.from({ length: steps }, (_, i) => start + span * i / 32);
+	const elapsedIdx = Math.max(1, Math.min(32, Math.round((now - start) / span * 32)));
+	const leftLine = times.slice(0, elapsedIdx + 1).map((ts, i) => remainingPct(i === elapsedIdx ? window.used : at(ts)));
+	const series = [{
+		name: t(lang, "均匀节奏", "Even pace"),
+		color: "secondary",
+		points: times.map((ts) => remainingPct((ts - start) / span * 100))
+	}];
+	if (fc && !fc.full && fc.rate > 0) {
+		const projected = [];
+		for (const ts of times.slice(elapsedIdx + 1)) {
+			const next = Math.max(0, remainingPct(window.used) - fc.rate * (ts - now));
+			projected.push(next);
+			if (next <= 0) break;
+		}
+		series.push({
+			name: t(lang, "速度预测", "Forecast"),
+			color: fc.runsOutAt ? "warning" : "success",
+			points: [...leftLine, ...projected]
+		});
+	}
+	series.push({
+		name: t(lang, "剩余", "Left"),
+		color: widgetColor(item, window.used),
+		points: leftLine
+	});
+	return h("Chart", {
+		type: "line",
+		...height ? { height } : {},
+		yDomain: [0, 100],
+		strokeWidth: 1.5,
+		series: series.map((s) => ({
+			name: s.name,
+			color: s.color,
+			points: s.points.map((y, x) => ({
+				x,
+				y
+			}))
+		}))
+	});
+}
+function widgetPeak(pair, lang, ring = 48) {
+	const { item, window } = pair;
+	const shown = shownPct(window.used);
+	return h("Column", { gap: 5 }, h("Row", {
 		gap: 10,
 		alignItems: "center"
-	}, wRing(window.used, widgetColor(item, window.used), 52), h("Column", { gap: 1 }, wText(pct(window.used), {
-		fontSize: 22,
+	}, wRing(shown, widgetColor(item, window.used), ring), h("Column", { gap: 1 }, wText(pct(shown), {
+		fontSize: ring <= 42 ? 20 : 22,
 		fontWeight: 700,
 		color: valueColor(item, window.used)
 	}), wText(item.name, {
 		fontSize: 11,
-		fontWeight: 500
-	}), wText(windowLabel(window, lang), {
-		fontSize: 11,
+		fontWeight: 600
+	}), wText(shortWindowLabel(window, lang), {
+		fontSize: 10,
 		color: "secondary"
-	}))), window.resetsAt ? wText(resetText(window, lang), {
-		fontSize: 11,
-		color: "secondary"
-	}) : null, ahead(window) ? wText(t(lang, "用得快于时间进度", "Ahead of pace"), {
-		fontSize: 11,
-		fontWeight: 500,
-		color: "warning"
-	}) : null);
+	}))), widgetForecastLine(pair, lang));
 }
-function widgetCell({ item, window }, lang, ring) {
+function widgetCell(pair, lang, ring) {
+	const { item, window } = pair;
+	const fc = forecastWindow(item.id, window);
+	const shown = shownPct(window.used);
+	const urgentLabel = fc?.full ? "error" : fc?.runsOutAt && isUrgentPace(item, window) ? "warning" : "secondary";
 	return h("Column", {
 		gap: 3,
 		alignItems: "center"
-	}, wRing(window.used, widgetColor(item, window.used), ring), h("Column", { height: 2 }), wText(pct(window.used), {
+	}, wRing(shown, widgetColor(item, window.used), ring), wText(pct(shown), {
 		fontSize: 16,
 		fontWeight: 700,
 		color: valueColor(item, window.used)
 	}), wText(item.name, {
 		fontSize: 11,
-		fontWeight: 500
-	}), wText(windowLabel(window, lang), {
+		fontWeight: 600
+	}), wText(shortWindowLabel(window, lang), {
 		fontSize: 10,
-		color: ahead(window) ? "warning" : "secondary"
+		color: urgentLabel
 	}));
 }
 function widgetBalanceCell(item, lang) {
 	const extra = summaryExtra(item);
 	return h("Column", { gap: 2 }, wText(item.name, {
 		fontSize: 11,
-		fontWeight: 500
-	}), wText(extra.value, {
-		fontSize: 18,
+		fontWeight: 600
+	}), wText(extraValue(extra), {
+		fontSize: 20,
 		fontWeight: 700,
 		color: stale(item) ? "secondary" : "primary"
 	}), wText(extraLabel(extra, lang), {
@@ -2737,16 +3935,57 @@ function widgetBalanceCell(item, lang) {
 	}));
 }
 function widget(lang, family) {
+	const win = isWindows();
 	const shownWithWindows = connected().filter((item) => item.windows.length > 0);
 	const shownBalances = connected().filter((item) => item.windows.length === 0 && Boolean(summaryExtra(item)));
-	const failed = items.some((item) => item.status === "error");
-	const header = wHeader(MARK, t(lang, "AI 用量", "AI Usage"), failed && family !== "small" ? wText(t(lang, "部分未更新", "Some not updated"), {
+	const anyConnected = shownWithWindows.length > 0 || shownBalances.length > 0;
+	const failed = items.some((item) => isActionableError(item, anyConnected));
+	const headerTrailing = win ? null : failed && family !== "small" ? wText(t(lang, "部分未更新", "Some not updated"), {
 		fontSize: 11,
 		color: "warning"
-	}) : null, BRAND);
+	}) : anyConnected ? wText(modeWord(lang), {
+		fontSize: 10,
+		color: "secondary"
+	}) : null;
+	const header = wHeader(MARK, t(lang, "AI 用量", "AI Usage"), headerTrailing, WIDGET_BRAND, win ? 24 : void 0);
 	if (!shownWithWindows.length && !shownBalances.length) return items.some((item) => item.status === "loading") ? wNote(header, t(lang, "正在读取用量…", "Reading usage…")) : wNote(header, t(lang, "尚未连接任何服务", "No services connected"), t(lang, "打开看板查看连接方法", "Open the dashboard to connect"));
 	if (!shownWithWindows.length) {
-		if (family === "small") return h("Column", { gap: 0 }, header, h("Spacer"), widgetBalanceCell(shownBalances[0], lang));
+		if (family === "small") {
+			const primary = shownBalances[0];
+			const primaryExtra = summaryExtra(primary);
+			const secondaryRelay = shownBalances[1];
+			const secondaryExtra = secondaryRelay ? summaryExtra(secondaryRelay) : primary.extras?.find((extra) => extra.id !== primaryExtra.id);
+			const secondaryRow = secondaryRelay && secondaryExtra ? h("Row", {
+				gap: 6,
+				alignItems: "center"
+			}, wText(secondaryRelay.name, {
+				fontSize: 11,
+				color: "secondary"
+			}), h("Spacer"), wText(extraValue(secondaryExtra), {
+				fontSize: 12,
+				fontWeight: 600
+			})) : secondaryExtra ? h("Row", {
+				gap: 6,
+				alignItems: "center"
+			}, wText(extraLabel(secondaryExtra, lang), {
+				fontSize: 11,
+				color: "secondary"
+			}), h("Spacer"), wText(extraValue(secondaryExtra), {
+				fontSize: 12,
+				fontWeight: 600
+			})) : null;
+			return h("Column", { gap: win ? 6 : 0 }, header, win ? null : h("Spacer"), h("Column", { gap: 2 }, wText(primary.name, {
+				fontSize: 12,
+				fontWeight: 600
+			}), wText(extraValue(primaryExtra), {
+				fontSize: win ? 22 : 26,
+				fontWeight: 700,
+				color: stale(primary) ? "secondary" : "primary"
+			}), wText(extraLabel(primaryExtra, lang), {
+				fontSize: 11,
+				color: "secondary"
+			})), win ? null : h("Spacer"), secondaryRow && !win ? h("Column", { gap: 6 }, h("Divider"), secondaryRow) : null);
+		}
 		const maxItems = family === "medium" ? 3 : 6;
 		const cols = Math.min(family === "medium" ? 3 : 2, shownBalances.length);
 		return h("Column", { gap: 10 }, header, h("Spacer"), h("Grid", {
@@ -2755,32 +3994,104 @@ function widget(lang, family) {
 			alignItems: "start"
 		}, ...shownBalances.slice(0, maxItems).map((item) => widgetBalanceCell(item, lang))), h("Spacer"));
 	}
-	const pairs = shownWithWindows.flatMap((item) => item.windows.map((window) => ({
-		item,
-		window
-	}))).sort((a, b) => b.window.used - a.window.used);
-	if (family === "small") return h("Column", { gap: 0 }, header, h("Spacer"), widgetPeak(pairs[0], lang));
+	const pairs = urgentPairs(shownWithWindows);
+	const first = pairs[0];
+	if (family === "small") {
+		const shown = shownPct(first.window.used);
+		const barColor = widgetColor(first.item, first.window.used);
+		const second = pairs[1];
+		const fallbackBalance = !second ? shownBalances[0] : void 0;
+		if (win) return h("Column", { gap: 6 }, header, h("Column", { gap: 5 }, h("Row", {
+			gap: 6,
+			alignItems: "center"
+		}, wText(`${first.item.name} · ${shortWindowLabel(first.window, lang)}`, {
+			fontSize: 12,
+			fontWeight: 600
+		}), h("Spacer"), wText(pct(shown), {
+			fontSize: 20,
+			fontWeight: 700,
+			color: valueColor(first.item, first.window.used)
+		})), h("Progress", {
+			value: shown / 100,
+			color: barColor
+		}), widgetForecastLine(first, lang)));
+		let footer = null;
+		if (second) {
+			const secondLabel = second.item.id === first.item.id ? windowLabel(second.window, lang) : `${second.item.name} · ${shortWindowLabel(second.window, lang)}`;
+			const secondShown = shownPct(second.window.used);
+			footer = h("Column", { gap: 6 }, h("Divider"), h("Row", {
+				gap: 6,
+				alignItems: "center"
+			}, wText(secondLabel, {
+				fontSize: 11,
+				color: "secondary"
+			}), h("Spacer"), wText(pct(secondShown), {
+				fontSize: 12,
+				fontWeight: 650,
+				color: valueColor(second.item, second.window.used)
+			})));
+		} else if (fallbackBalance) {
+			const extra = summaryExtra(fallbackBalance);
+			footer = h("Column", { gap: 6 }, h("Divider"), h("Row", {
+				gap: 6,
+				alignItems: "center"
+			}, wText(fallbackBalance.name, {
+				fontSize: 11,
+				color: "secondary"
+			}), h("Spacer"), wText(extraValue(extra), {
+				fontSize: 12,
+				fontWeight: 650
+			})));
+		} else if (isTrendable(first.window)) footer = widgetTrend(first, lang, 32);
+		return h("Column", { gap: 0 }, header, h("Spacer"), h("Column", { gap: 5 }, h("Row", {
+			gap: 6,
+			alignItems: "center"
+		}, wText(first.item.name, {
+			fontSize: 12,
+			fontWeight: 600
+		}), h("Spacer"), wText(shortWindowLabel(first.window, lang), {
+			fontSize: 11,
+			color: "secondary"
+		})), wText(pct(shown), {
+			fontSize: 28,
+			fontWeight: 700,
+			color: valueColor(first.item, first.window.used)
+		}), h("Progress", {
+			value: shown / 100,
+			color: barColor
+		}), widgetForecastLine(first, lang)), h("Spacer"), footer);
+	}
 	if (family === "medium") {
 		const top = pairs.slice(0, 4);
+		if (top.length <= 2) {
+			const trendLine = !win ? widgetTrend(first, lang) : null;
+			return h("Column", { gap: 8 }, header, h("Grid", {
+				columns: top.length,
+				gap: 14,
+				alignItems: "start"
+			}, ...top.map((pair) => widgetPeak(pair, lang, win ? 44 : 40))), trendLine);
+		}
 		return h("Column", { gap: 0 }, header, h("Spacer"), h("Grid", {
 			columns: top.length,
 			gap: 12,
 			alignItems: "start"
-		}, ...top.map((pair) => top.length > 2 ? widgetCell(pair, lang, 44) : widgetPeak(pair, lang))), h("Spacer"));
+		}, ...top.map((pair) => widgetCell(pair, lang, win ? 38 : 42))), h("Spacer"));
 	}
-	const peaks = shownWithWindows.slice(0, 4).map((item) => ({
-		item,
-		window: byUse(item.windows)[0]
-	}));
-	const rest = pairs.filter((pair) => !peaks.some((peak) => peak.window === pair.window)).slice(0, 4);
-	const balanceRows = shownBalances.slice(0, Math.max(0, 4 - rest.length));
-	return h("Column", { gap: 12 }, header, h("Grid", {
+	const peaks = shownWithWindows.slice(0, 4).map((item) => urgentPairs([item])[0]);
+	const trendLine = widgetTrend(first, lang, win ? 50 : 56);
+	const restLimit = trendLine ? win ? 2 : 3 : 4;
+	const rest = pairs.filter((pair) => !peaks.some((peak) => peak.window === pair.window)).slice(0, restLimit);
+	const balanceRows = shownBalances.slice(0, Math.max(0, restLimit - rest.length));
+	return h("Column", { gap: 10 }, header, h("Grid", {
 		columns: peaks.length,
 		gap: 12,
 		alignItems: "start"
-	}, ...peaks.map((pair) => widgetCell(pair, lang, peaks.length > 3 ? 52 : 64))), rest.length || balanceRows.length ? h("Divider") : null, ...rest.map(({ item, window }) => wBar(`${item.name} ${windowLabel(window, lang)}${window.resetsAt ? ` · ${resetText(window, lang)}` : ""}`, pct(window.used), window.used / 100, widgetColor(item, window.used))), ...balanceRows.map((item) => {
+	}, ...peaks.map((pair) => widgetCell(pair, lang, peaks.length > 3 ? 44 : win ? 48 : 54))), trendLine, rest.length || balanceRows.length ? h("Divider") : null, ...rest.map(({ item, window }) => {
+		const shown = shownPct(window.used);
+		return wBar(`${item.name} ${windowLabel(window, lang)}${window.resetsAt ? ` · ${compactTime(window.resetsAt)}` : ""}`, pct(shown), shown / 100, widgetColor(item, window.used));
+	}), ...balanceRows.map((item) => {
 		const extra = summaryExtra(item);
-		return h("Row", { gap: 6 }, wText(`${item.name} · ${extraLabel(extra, lang)}`, { fontSize: 12 }), h("Spacer"), wText(extra.value, {
+		return h("Row", { gap: 6 }, wText(`${item.name} · ${extraLabel(extra, lang)}`, { fontSize: 12 }), h("Spacer"), wText(extraValue(extra), {
 			fontSize: 12,
 			fontWeight: 600
 		}));
@@ -2810,7 +4121,7 @@ function render(env) {
 		},
 		panel: renderPanel(lang),
 		widget: widgetView(lang),
-		notch: notchView(lang)
+		...$metrix.platform === "linux" ? {} : { notch: notchView(lang) }
 	};
 }
 async function event(name, payload) {

@@ -13,6 +13,9 @@ interface MetrixSqliteStatement {
 
 interface MetrixSqlite {
   prepare(sql: string): MetrixSqliteStatement;
+  batch<T = Record<string, unknown>>(
+    statements: MetrixSqliteStatement[],
+  ): Promise<MetrixSqliteResult<T>[]>;
   exec(sql: string): Promise<void>;
 }
 

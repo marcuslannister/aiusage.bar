@@ -5,7 +5,7 @@ import { t, type Lang } from "./lang.ts";
 export type { IconName };
 export type { Lang, Env } from "./lang.ts";
 export { langOf, t } from "./lang.ts";
-export { ago, bytes, clock, num, percent, when } from "./format.ts";
+export { ago, bytes, clock, num, percent, when, zonedParts } from "./format.ts";
 export { fetchWithTimeout } from "./http.ts";
 export { readJSON, writeJSON } from "./storage.ts";
 
@@ -45,8 +45,9 @@ export function iconSvg(name: keyof typeof SVG_BODIES): string {
 }
 
 export function Icon(name: IconName, size = 14, color?: string): VNode {
+  const inline = (SVG_BODIES as Partial<Record<IconName, string>>)[name];
   return h("Icon", {
-    name: ICON_NAMES[name],
+    ...(inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] }),
     width: size,
     height: size,
     ...(color ? { textColor: color } : {}),
@@ -102,13 +103,40 @@ export function iconButton(
   onClick: () => void,
   options: {
     key?: string;
+    label?: string;
     tooltip?: string;
     disabled?: boolean;
     size?: number;
     strong?: boolean;
+    spin?: boolean;
+    color?: string;
   } = {},
 ): VNode {
   const size = Math.max(28, options.size ?? 28);
+  const iconSize = options.strong ? Math.min(18, Math.round(size * 0.54)) : 15;
+  const inline = (SVG_BODIES as Partial<Record<IconName, string>>)[name];
+  const busy = Boolean(options.spin);
+  const disabled = Boolean(options.disabled) && !busy;
+  const iconNode = busy
+    ? h("Icon", {
+        ...(inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] }),
+        width: iconSize,
+        height: iconSize,
+        textColor: options.color ?? "textMuted",
+        keyframes: {
+          duration: 900,
+          repeat: -1,
+          ease: "linear",
+          frames: [
+            { at: 0, rotate: 0 },
+            { at: 1, rotate: 360 },
+          ],
+        },
+      })
+    : Icon(name, iconSize, options.color ?? (options.strong ? undefined : "textMuted"));
+
+  // Avoid stacking `opacity-40` on top of ButtonBase's own disabled dimming
+  // (which makes a muted spinning icon nearly invisible on glass panels).
   return h(
     "ButtonBase",
     {
@@ -116,18 +144,13 @@ export function iconButton(
       width: size,
       height: size,
       center: true,
-      ...(options.strong ? { material: glass(true, "clear") } : {}),
-      label: options.tooltip ?? name,
-      disabled: options.disabled ?? false,
+      label: options.label ?? options.tooltip ?? name,
+      disabled,
       tooltip: options.tooltip,
-      tw: `${options.strong ? "rounded-xl" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${options.disabled ? "opacity-30" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
-      ...(options.disabled ? {} : { onClick }),
+      tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${disabled || busy ? "" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+      ...(disabled || busy ? {} : { onClick }),
     },
-    Icon(
-      name,
-      options.strong ? Math.min(18, Math.round(size * 0.54)) : Math.min(16, Math.round(size * 0.5)),
-      options.strong ? undefined : "textMuted",
-    ),
+    iconNode,
   );
 }
 
@@ -156,16 +179,16 @@ export function prefersDark(): boolean {
 
 export function panel(
   width: number,
-  height: number,
+  height: number | null,
   look: Look | null,
   children: Child[],
   extraProps: Record<string, unknown> = {},
 ): VNode {
   const root = {
     preferredWidth: width,
-    preferredHeight: height,
+    ...(height !== null ? { preferredHeight: height } : {}),
     safeArea: true,
-    material: glass(false, "clear"),
+    ...(look ? { material: glass(false, "clear") } : {}),
     tw: "size-full min-w-0 min-h-0 text-text",
     ...extraProps,
   };
@@ -190,22 +213,36 @@ export interface Status {
 // The status line under the title is the dashboard's answer, not metadata.
 export function topbar(
   title: string,
-  status: Status,
+  status: Status | null,
   actions: Child[] = [],
   leading: Child[] = [],
+  badge?: Child,
+  titleLeading?: Child,
 ): VNode {
+  const hasLeading = leading.some((item) => Boolean(item));
+  const hasActions = actions.some((item) => Boolean(item));
   return h(
     "Row",
-    { tw: "items-center gap-2 px-4 pt-3 pb-2 shrink-0" },
+    {
+      tw: `items-center gap-2 pt-3 pb-2 shrink-0 ${hasLeading ? "pl-2.5" : "pl-4"} ${hasActions ? "pr-2.5" : "pr-4"}`,
+    },
     ...leading,
     h(
       "Column",
       { tw: "flex-1 min-w-0 gap-0.5" },
-      T(title, { tw: "text-[15px] font-semibold leading-tight truncate" }),
-      T(status.text, {
-        tw: `text-[12px] truncate ${toneText(status.tone ?? "muted")}`,
-        ...(status.tooltip ? { tooltip: status.tooltip } : {}),
-      }),
+      h(
+        "Row",
+        { tw: "items-center gap-1.5 min-w-0" },
+        titleLeading ?? null,
+        T(title, { tw: "text-[15px] font-semibold leading-tight truncate" }),
+        badge ?? null,
+      ),
+      status?.text
+        ? T(status.text, {
+            tw: `text-[12px] truncate ${toneText(status.tone ?? "muted")}`,
+            ...(status.tooltip ? { tooltip: status.tooltip } : {}),
+          })
+        : null,
     ),
     ...actions,
   );
@@ -267,17 +304,19 @@ export function usageBar(used: number, tone: Tone, elapsed: number | null = null
       radius: 3,
       widthPercent: 100,
       background: "textMuted",
-      opacity: 0.2,
+      opacity: 0.18,
     }),
-    h("Box", {
-      absolute: true,
-      top: 0,
-      left: 0,
-      height: 6,
-      radius: 3,
-      widthPercent: Math.max(1.5, Math.min(100, used)),
-      background: toneToken(tone),
-    }),
+    used > 0
+      ? h("Box", {
+          absolute: true,
+          top: 0,
+          left: 0,
+          height: 6,
+          radius: 3,
+          widthPercent: Math.max(1.5, Math.min(100, used)),
+          background: toneToken(tone),
+        })
+      : null,
     elapsed === null
       ? null
       : h("Box", {
@@ -302,7 +341,7 @@ export function setup(options: {
 }): VNode {
   return h(
     "Column",
-    { tw: "flex-1 min-h-0 items-center justify-center gap-2 px-8 py-6" },
+    { tw: "grow min-h-0 items-center justify-center gap-2 px-8 py-6" },
     Icon(options.icon, 24, "textMuted"),
     T(options.title, { tw: "text-[14px] font-semibold text-center" }),
     T(options.body, { tw: "text-[12px] text-textMuted text-center leading-snug" }),

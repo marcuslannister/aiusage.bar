@@ -37,10 +37,11 @@ export function wHeader(
   title: string,
   trailing?: VNode | null,
   color?: string,
+  minHeight?: number,
 ): VNode {
   return h(
     "Row",
-    { gap: 6, alignItems: "center" },
+    { gap: 6, alignItems: "center", ...(minHeight ? { height: minHeight } : {}) },
     wIcon(svg, 14, color),
     wText(title, { fontSize: 13, fontWeight: 600 }),
     h("Spacer"),

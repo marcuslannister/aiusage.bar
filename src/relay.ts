@@ -367,6 +367,7 @@ export function parseSub2Api(relay: RelayConfig, json: Record<string, unknown>):
         used: pct,
         resetsAt,
         detail: `${formatAmount(used, unit)} / ${formatAmount(limit, unit)}`,
+        remainingDetail: `${formatAmount(Math.max(0, limit - used), unit)} / ${formatAmount(limit, unit)}`,
       });
     };
     addSubWindow("sub-daily", DAY, sub.daily_usage_usd, sub.daily_limit_usd);
@@ -429,11 +430,14 @@ export function parseSub2Api(relay: RelayConfig, json: Record<string, unknown>):
     const remaining = asNumber(q.remaining);
     const pct = pctOf(used, limit);
     if (pct !== undefined && limit !== undefined) {
+      const rem =
+        remaining !== undefined ? Math.max(0, remaining) : Math.max(0, limit - (used ?? 0));
       windows.push({
         key: "quota",
         name: "Quota",
         used: pct,
         detail: `${formatAmount(used ?? 0, qUnit)} / ${formatAmount(limit, qUnit)}`,
+        remainingDetail: `${formatAmount(rem, qUnit)} / ${formatAmount(limit, qUnit)}`,
       });
     }
     if (remaining !== undefined) {
@@ -474,6 +478,7 @@ export function parseSub2Api(relay: RelayConfig, json: Record<string, unknown>):
           used: pct,
           resetsAt: asTime(item.reset_at),
           detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`,
+          remainingDetail: `${formatAmount(Math.max(0, limit - (used ?? 0)), unit)} / ${formatAmount(limit, unit)}`,
         });
       } else {
         extras.push({
@@ -528,6 +533,7 @@ function parseNewApiSubscriptionPayload(
       name: "Subscription",
       used: clampPct((usedUsd / total) * 100),
       detail: `${formatAmount(usedUsd, "USD")} / ${formatAmount(total, "USD")}`,
+      remainingDetail: `${formatAmount(remaining, "USD")} / ${formatAmount(total, "USD")}`,
     });
     extras.push({
       id: "remaining",
@@ -642,11 +648,14 @@ export function parseNewApiBody(
         granted ?? (available !== undefined && used !== undefined ? available + used : undefined);
       const pct = pctOf(used, total);
       if (pct !== undefined && total !== undefined) {
+        const rem =
+          available !== undefined ? Math.max(0, available) : Math.max(0, total - (used ?? 0));
         windows.push({
           key: "token-quota",
           name: tokenName ?? "Token",
           used: pct,
           detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`,
+          remainingDetail: `${formatAmount(rem, "USD")} / ${formatAmount(total, "USD")}`,
         });
       }
       if (available !== undefined) {
@@ -746,6 +755,10 @@ export function parseOpenRouterPayload(
         name: "Credits",
         used: pct,
         detail: `${formatAmount(used ?? 0, "USD")} / ${formatAmount(total, "USD")}`,
+        remainingDetail:
+          remaining !== undefined
+            ? `${formatAmount(remaining, "USD")} / ${formatAmount(total, "USD")}`
+            : undefined,
       });
     }
     if (remaining !== undefined) {
@@ -787,12 +800,15 @@ export function parseOpenRouterPayload(
     limit !== undefined && remaining !== undefined ? Math.max(0, limit - remaining) : used;
   const pct = pctOf(windowUsed, limit);
   if (pct !== undefined && limit !== undefined) {
+    const rem =
+      remaining !== undefined ? Math.max(0, remaining) : Math.max(0, limit - (windowUsed ?? 0));
     windows.push({
       key: resetSpan ? `limit-${resetSpan}` : "limit",
       span: resetSpan,
       name: resetSpan ? undefined : "Limit",
       used: pct,
       detail: `${formatAmount(windowUsed ?? 0, "USD")} / ${formatAmount(limit, "USD")}`,
+      remainingDetail: `${formatAmount(rem, "USD")} / ${formatAmount(limit, "USD")}`,
     });
   }
 
@@ -851,11 +867,13 @@ export function parseGenericPayload(
 
   const pct = pctOf(used, limit);
   if (pct !== undefined && limit !== undefined) {
+    const rem = remaining !== undefined ? Math.max(0, remaining) : Math.max(0, limit - (used ?? 0));
     windows.push({
       key: "quota",
       name: "Quota",
       used: pct,
       detail: `${formatAmount(used ?? 0, unit)} / ${formatAmount(limit, unit)}`,
+      remainingDetail: `${formatAmount(rem, unit)} / ${formatAmount(limit, unit)}`,
     });
   }
   if (remaining !== undefined) {

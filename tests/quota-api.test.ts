@@ -166,3 +166,26 @@ test("missing local credentials from Go host readFile classify as missing, not e
   assert.equal(codex.status, "missing");
   assert.equal(codex.windows.length, 0);
 });
+
+test("skips macOS Keychain lookup on non-darwin platforms", async () => {
+  const prevPlatform = $metrix.platform;
+  let called = false;
+  try {
+    Object.assign($metrix, {
+      platform: "linux",
+      secret: () => "",
+      readFile: async () => {
+        throw new Error("ENOENT");
+      },
+      readCredential: async () => {
+        called = true;
+        return JSON.stringify({ claudeAiOauth: { accessToken: "should-not-read" } });
+      },
+    });
+    const usage = await loadProvider("claude");
+    assert.equal(usage.status, "missing");
+    assert.equal(called, false);
+  } finally {
+    Object.assign($metrix, { platform: prevPlatform });
+  }
+});

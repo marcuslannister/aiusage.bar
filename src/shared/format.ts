@@ -1,12 +1,75 @@
 import prettyBytes from "pretty-bytes";
 import { t, type Lang } from "./lang.ts";
 
+export interface ZonedParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: string;
+  minute: string;
+}
+
+let cachedTz: string | undefined;
+let cachedFormatter: Intl.DateTimeFormat | null | undefined;
+
+function getFormatter(): Intl.DateTimeFormat | null {
+  const tz =
+    typeof $metrix !== "undefined" && typeof $metrix.timeZone === "string"
+      ? $metrix.timeZone.trim()
+      : "";
+  if (!tz) return null;
+  if (cachedFormatter !== undefined && cachedTz === tz) return cachedFormatter;
+  cachedTz = tz;
+  try {
+    cachedFormatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch {
+    cachedFormatter = null;
+  }
+  return cachedFormatter;
+}
+
+export function zonedParts(ts: number): ZonedParts {
+  const date = new Date(ts);
+  const fmt = getFormatter();
+  if (fmt) {
+    try {
+      const map: Record<string, string> = {};
+      for (const part of fmt.formatToParts(date)) {
+        if (part.type !== "literal") map[part.type] = part.value;
+      }
+      if (map.year && map.month && map.day && map.hour && map.minute) {
+        return {
+          year: Number(map.year),
+          month: Number(map.month),
+          day: Number(map.day),
+          hour: map.hour === "24" ? "00" : map.hour.padStart(2, "0"),
+          minute: map.minute.padStart(2, "0"),
+        };
+      }
+    } catch {
+      // Fall back to Date local getters below.
+    }
+  }
+  return {
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+    day: date.getDate(),
+    hour: String(date.getHours()).padStart(2, "0"),
+    minute: String(date.getMinutes()).padStart(2, "0"),
+  };
+}
+
 export function clock(ts: number): string {
-  return new Date(ts).toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  const p = zonedParts(ts);
+  return `${p.hour}:${p.minute}`;
 }
 
 export function ago(ts: number, lang: Lang): string {
@@ -46,12 +109,13 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 // Absolute time for views that are not redrawn as time passes: "14:32" today,
 // otherwise with the date.
 export function when(ts: number, lang: Lang): string {
-  const date = new Date(ts);
-  const hm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-  if (date.toDateString() === new Date().toDateString()) return hm;
+  const p = zonedParts(ts);
+  const now = zonedParts(Date.now());
+  const hm = `${p.hour}:${p.minute}`;
+  if (p.year === now.year && p.month === now.month && p.day === now.day) return hm;
   return t(
     lang,
-    `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`,
-    `${MONTHS[date.getMonth()]} ${date.getDate()}, ${hm}`,
+    `${p.month}月${p.day}日 ${hm}`,
+    `${MONTHS[Math.max(0, p.month - 1)]} ${p.day}, ${hm}`,
   );
 }

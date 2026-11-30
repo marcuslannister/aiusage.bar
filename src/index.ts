@@ -25,7 +25,7 @@ export function render(env: Env) {
     },
     panel: renderPanel(lang),
     widget: widgetView(lang),
-    notch: notchView(lang),
+    ...($metrix.platform === "linux" ? {} : { notch: notchView(lang) }),
   };
 }
 

@@ -225,7 +225,8 @@ async function readClaudeRaw(credPath: string): Promise<string> {
   }
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
-  if (typeof $metrix.readCredential === "function") {
+  const allowKeychain = !$metrix.platform || $metrix.platform === "darwin";
+  if (allowKeychain && typeof $metrix.readCredential === "function") {
     let allowed = true;
     if (typeof $metrix.caniuse === "function") {
       try {
@@ -335,8 +336,11 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
       id: "extra-usage",
       labelZh: "额外用量",
       labelEn: "Extra usage",
+      remainingLabelZh: "额外余额",
+      remainingLabelEn: "Extra left",
       used: clampPct((extraUsed / extraLimit) * 100),
       value: `${formatCents(extraUsed)} / ${formatCents(extraLimit)}`,
+      remainingValue: `${formatCents(Math.max(0, extraLimit - extraUsed))} / ${formatCents(extraLimit)}`,
     });
   }
 
@@ -575,14 +579,22 @@ async function fetchGrok(): Promise<ProviderUsage> {
   const period = (config.currentPeriod ?? {}) as Record<string, unknown>;
   const start = asTime(period.start);
   const end = asTime(period.end) ?? asTime(config.billingPeriodEnd);
-  const plan = readText(config.subscriptionTier) ?? readText(data.subscriptionTier);
+  const rawPlan = readText(config.subscriptionTier) ?? readText(data.subscriptionTier);
+  const plan = rawPlan
+    ? rawPlan
+        .replace(/^grok[_-]?/i, "")
+        .split(/[_-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+        .join(" ") || "Grok"
+    : undefined;
   return {
     id: "grok",
     kind: "builtin",
     name: NAMES.grok,
     url: USAGE_URLS.grok,
     status: "ok",
-    plan: plan ? String(plan).replace(/^grok/i, "Grok") : undefined,
+    plan,
     windows: [
       {
         span: start && end && end > start ? end - start : undefined,

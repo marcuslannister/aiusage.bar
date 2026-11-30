@@ -30,9 +30,19 @@ const missing = (ids: ("claude" | "codex" | "gemini" | "grok")[]): ProviderUsage
   }));
 
 test("shows all four built-in providers while loading", () => {
-  const body = text(renderPanel("en"));
+  const tree = renderPanel("en");
+  const body = text(tree);
   for (const name of ["Claude", "Codex", "Gemini", "Grok"]) assert.ok(body.includes(name));
   assert.match(text(widgetView("en").small), /Reading usage/);
+  const refreshBtn = nodes(tree).find(
+    (n) => n.type === "ButtonBase" && n.props?.key === "refresh-all",
+  );
+  assert.ok(refreshBtn);
+  assert.equal(refreshBtn.props?.disabled, false);
+  const refreshTw = typeof refreshBtn.props?.tw === "string" ? refreshBtn.props.tw : "";
+  assert.ok(!refreshTw.includes("opacity-40"));
+  const refreshIcon = nodes(refreshBtn).find((n) => n.type === "Icon");
+  assert.ok(typeof refreshIcon?.props?.svg === "string" && refreshIcon.props.svg.includes("<svg"));
 });
 
 test("keeps stale usage and its error while refreshing other accounts", async () => {
@@ -126,7 +136,7 @@ test("shows the tightest quota in the small widget, renders notch, and keeps wid
   Object.assign($metrix, { outputs: () => ({ notch: "expanded" }) });
   const view = widgetView("zh");
   assert.match(text(view.small), /60%/);
-  assert.match(text(view.small), /用得快于时间进度/);
+  assert.match(text(view.small), /预计 .* 用完/);
   assert.match(text(view.large), /model-4/);
   for (const family of ["small", "medium", "large"] as const)
     assert.ok(!nodes(view[family]).some((node) => node.props?.onClick));
@@ -140,7 +150,7 @@ test("shows the tightest quota in the small widget, renders notch, and keeps wid
   assert.match(text(widgetView("zh").medium), /尚未连接任何服务/);
 });
 
-test("renders balance-only relay across panel, tray, notch, and widgets", async () => {
+test("renders balance-only relay across panel, tray, notch, and widgets in used and remaining modes", async () => {
   const relay = {
     id: "r1",
     type: "newapi" as const,
@@ -168,9 +178,19 @@ test("renders balance-only relay across panel, tray, notch, and widgets", async 
     },
   ];
   await state.refresh();
-  assert.equal(trayView("zh").title, "$18.40");
+  // Default "used" mode surfaces spent amount while keeping balance visible in panel.
+  assert.equal(trayView("zh").title, "$4.20");
   assert.match(text(renderPanel("zh")), /My Relay/);
   assert.match(text(renderPanel("zh")), /\$18\.40/);
+  assert.match(text(renderPanel("zh")), /\$4\.20/);
+  // Unconnected built-in providers stay hidden when any provider is connected.
+  assert.ok(!text(renderPanel("zh")).includes("Claude"));
+  assert.ok(!text(renderPanel("zh")).includes("Gemini"));
+  assert.ok(!trayView("zh").tooltip.includes("Gemini"));
+
+  // Switching to "remaining" mode surfaces remaining balance across all surfaces.
+  state.setDisplayMode("remaining");
+  assert.equal(trayView("zh").title, "$18.40");
   assert.match(text(widgetView("en").small), /\$18\.40/);
   assert.match(text(notchView("en").compact.trailing), /\$18\.40/);
 
@@ -226,4 +246,353 @@ test("samples usage hourly, alerts once per reset period, and handles notificati
   );
   state.handleNotificationClick(sent[0]?.tag);
   assert.deepEqual(opened, ["https://claude.ai/settings/usage"]);
+  vi.restoreAllMocks();
+});
+
+test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode switch, and 0.4.0 fallback", async () => {
+  state.resetRelayStateForTest([]);
+  let now = Date.UTC(2026, 10, 12, 10);
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+
+  // Simulate an earlier completed cycle first so past-period bars are recorded.
+  const firstReset = now + 2 * HOUR;
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      plan: "Max",
+      url: "https://claude.ai/settings/usage",
+      status: "ok",
+      windows: [
+        { span: 5 * HOUR, used: 72, resetsAt: firstReset },
+        { span: 7 * 24 * HOUR, used: 45, resetsAt: now + 4 * 24 * HOUR },
+        { span: 7 * 24 * HOUR, name: "Sonnet", used: 18, resetsAt: now + 4 * 24 * HOUR },
+        { span: 7 * 24 * HOUR, name: "Opus", used: 12, resetsAt: now + 4 * 24 * HOUR },
+      ],
+      extras: [
+        {
+          id: "extra",
+          labelZh: "额外用量",
+          labelEn: "Extra usage",
+          remainingLabelZh: "额外余额",
+          remainingLabelEn: "Extra left",
+          value: "$12 / $50",
+          remainingValue: "$38 / $50",
+          used: 24,
+        },
+      ],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+
+  // Advance into the next 5-hour cycle and sample twice so forecast calculates pace.
+  now += 4 * HOUR;
+  const secondReset = now + 3 * HOUR;
+  incoming = [
+    {
+      ...incoming[0]!,
+      windows: [
+        { span: 5 * HOUR, used: 40, resetsAt: secondReset },
+        { span: 7 * 24 * HOUR, used: 48, resetsAt: now + 4 * 24 * HOUR },
+        { span: 7 * 24 * HOUR, name: "Sonnet", used: 18, resetsAt: now + 4 * 24 * HOUR },
+        { span: 7 * 24 * HOUR, name: "Opus", used: 12, resetsAt: now + 4 * 24 * HOUR },
+      ],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+
+  now += 45 * 60_000;
+  incoming = [
+    {
+      ...incoming[0]!,
+      windows: [
+        { span: 5 * HOUR, used: 80, resetsAt: secondReset },
+        { span: 7 * 24 * HOUR, used: 50, resetsAt: now + 4 * 24 * HOUR },
+        { span: 7 * 24 * HOUR, name: "Sonnet", used: 18, resetsAt: now + 4 * 24 * HOUR },
+        { span: 7 * 24 * HOUR, name: "Opus", used: 12, resetsAt: now + 4 * 24 * HOUR },
+      ],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+
+  // 1. Metrix.Bar 0.4.1+ path: MenuItem with cascading submenu & hidden unconnected services.
+  state.setCanSubmenuForTest(true);
+  const home = renderPanel("en");
+  const homeText = text(home);
+  assert.match(homeText, /1 more/);
+  assert.ok(!homeText.includes("Codex"));
+  assert.ok(!homeText.includes("Gemini"));
+
+  const menuItem = nodes(home).find(
+    (n) => n.type === "MenuItem" && n.props?.key === "open-detail:claude",
+  );
+  assert.ok(menuItem, "expected MenuItem for Claude");
+  const submenu = menuItem.props?.submenu as import("../src/shared/kit.ts").VNode;
+  assert.ok(submenu, "expected cascading submenu VNode");
+  const subText = text(submenu);
+  assert.match(subText, /Remaining trend/);
+  assert.match(subText, /Past periods/);
+  assert.match(subText, /Opus/);
+
+  const detailCharts = nodes(submenu).filter((n) => n.type === "Chart");
+  assert.ok(detailCharts.some((c) => c.props?.type === "pie"));
+  assert.ok(detailCharts.some((c) => c.props?.type === "bar"));
+  const lineChart = detailCharts.find((c) => c.props?.type === "line");
+  assert.ok(lineChart);
+  const series = lineChart.props?.series as Array<{
+    name: string;
+    dashed?: boolean;
+    points: Array<{ x: number; y: number }>;
+  }>;
+  // Remaining trend starts at 100% and falls toward 0%; even pace reference line is dashed 100 -> 0.
+  assert.equal(series[0]?.points[0]?.y, 100);
+  assert.equal(series[0]?.points.at(-1)?.y, 20);
+  assert.equal(series[1]?.dashed, true);
+  assert.equal(series[1]?.points[0]?.y, 100);
+  assert.equal(series[1]?.points.at(-1)?.y, 0);
+
+  // 2. Display mode switch: "remaining" reflects 20% left across panel, tray, notch, widgets.
+  click(find(home, "Used"));
+  assert.equal(state.displayMode, "remaining");
+  assert.equal(trayView("en").title, "20%");
+  assert.ok(trayView("en").menu.some((m) => "checked" in m && m.checked === true));
+  const remHomeText = text(renderPanel("en"));
+  assert.match(remHomeText, /20%/);
+  assert.match(remHomeText, /\$38 \/ \$50/);
+  assert.match(text(widgetView("en").small), /20%/);
+
+  // 3. Notch expanded and large widget both include 100%->0% trend charts.
+  Object.assign($metrix, { outputs: () => ({ notch: "expanded" }) });
+  const notch = notchView("en");
+  assert.match(text(notch.compact.trailing), /20%/);
+  const notchLine = nodes(notch.expanded).find(
+    (n) => n.type === "Chart" && n.props?.type === "line",
+  );
+  assert.ok(notchLine);
+  const largeWidget = widgetView("en").large;
+  const widgetLine = nodes(largeWidget).find((n) => n.type === "Chart" && n.props?.type === "line");
+  assert.ok(widgetLine);
+  const widgetSeries = widgetLine.props?.series as Array<{
+    points: Array<{ x: number; y: number }>;
+  }>;
+  assert.equal(widgetSeries[0]?.points[0]?.y, 100);
+  assert.equal(widgetSeries[0]?.points.at(-1)?.y, 0);
+
+  // 4. Metrix.Bar 0.4.0 fallback path: inline detail page still works when MenuItem is absent.
+  state.setCanSubmenuForTest(false);
+  click(find(renderPanel("en"), "Claude"));
+  const fallbackDetail = renderPanel("en");
+  assert.match(text(fallbackDetail), /Past cycles left/);
+  click(find(fallbackDetail, "Back"));
+  assert.equal(state.page.kind, "home");
+
+  vi.restoreAllMocks();
+});
+
+test("adapts UI for Linux (hides notch) and Windows (compact widget header and paths)", async () => {
+  const { render } = await import("../src/index.ts");
+  state.resetRelayStateForTest([]);
+  const prevPlatform = $metrix.platform;
+  try {
+    // Linux: notch is omitted from render output.
+    Object.assign($metrix, { platform: "linux" });
+    incoming = [
+      {
+        id: "codex",
+        kind: "builtin",
+        name: "Codex",
+        status: "ok",
+        windows: [{ span: 5 * HOUR, used: 95, resetsAt: Date.now() + 2 * HOUR }],
+      },
+      ...missing(["claude", "gemini", "grok"]),
+    ];
+    await state.refresh();
+    const linuxOut = render({ inputs: { lang: "en" } });
+    assert.equal("notch" in linuxOut, false);
+    assert.equal(state.activeNotchActivity(), undefined);
+
+    // Windows: widget header enforces height >= 24 with no trailing element, and empty guide shows %USERPROFILE%.
+    Object.assign($metrix, { platform: "windows" });
+    const winSmall = widgetView("en").small;
+    const headerRow = winSmall.children?.[0] as import("../src/shared/kit.ts").VNode;
+    assert.equal(headerRow.props?.height, 24);
+    assert.equal(headerRow.children?.length, 3); // icon, title, spacer (no trailing)
+
+    incoming = missing(["claude", "codex", "gemini", "grok"]);
+    await state.refresh();
+    const winPanel = renderPanel("en");
+    assert.match(text(winPanel), /\.claude\\\.credentials\.json/);
+    assert.ok(
+      nodes(winPanel).some(
+        (n) => typeof n.props?.tooltip === "string" && n.props.tooltip.includes("%USERPROFILE%"),
+      ),
+    );
+  } finally {
+    Object.assign($metrix, { platform: prevPlatform });
+  }
+});
+
+test("renders rich tray.content, respects forecast confidence threshold, keeps stable panel order, and attaches context menus", async () => {
+  state.resetRelayStateForTest([]);
+  state.setCanSubmenuForTest(true);
+  state.setTrayCapabilitiesForTest(true, true);
+
+  const now = Date.UTC(2026, 10, 15, 10);
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+
+  // Early-cycle low usage (10m into 5h window, 4% used) must not trigger false exhaustion forecast.
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      plan: "Max",
+      url: "https://claude.ai/settings/usage",
+      status: "ok",
+      windows: [{ span: 5 * HOUR, used: 4, resetsAt: now + 5 * HOUR - 10 * 60_000 }],
+    },
+    {
+      id: "codex",
+      kind: "builtin",
+      name: "Codex",
+      plan: "Plus",
+      url: "https://chatgpt.com/settings/usage",
+      status: "ok",
+      windows: [
+        { span: 5 * HOUR, used: 92, resetsAt: now + 2 * HOUR },
+        { span: 7 * 24 * HOUR, used: 35, resetsAt: now + 5 * 24 * HOUR },
+      ],
+    },
+    ...missing(["gemini", "grok"]),
+  ];
+  await state.refresh();
+
+  // 1. Confidence threshold suppresses early-cycle runsOutAt false alarm.
+  const claudeFc = state.forecastWindow("claude", incoming[0]!.windows[0]!, now);
+  assert.equal(claudeFc?.runsOutAt, undefined);
+
+  // 2. Main panel keeps stable provider block order (Claude before Codex despite
+  //    Codex being 92% in topbar verdict), omits preferredHeight (FitContent),
+  //    and attaches contextMenu to provider rows.
+  const home = renderPanel("en");
+  assert.equal(home.props?.preferredHeight, undefined);
+  const homeScroll = nodes(home).find((n) => n.type === "Scroll");
+  assert.ok(homeScroll);
+  const scrollTw = typeof homeScroll.props?.tw === "string" ? homeScroll.props.tw : "";
+  assert.match(scrollTw, /\bgrow\b/);
+  assert.ok(!scrollTw.includes("flex-1"));
+  const blockKeys = nodes(home)
+    .map((n) => (typeof n.props?.key === "string" ? n.props.key : ""))
+    .filter((k) => k.startsWith("provider-block:"));
+  assert.deepEqual(blockKeys, ["provider-block:claude", "provider-block:codex"]);
+  const claudeRow = nodes(home).find(
+    (n) => n.type === "MenuItem" && n.props?.key === "open-detail:claude",
+  );
+  const ctxMenu = claudeRow?.props?.contextMenu as Array<{ label?: string }> | undefined;
+  assert.ok(Array.isArray(ctxMenu) && ctxMenu.length >= 1);
+  assert.ok(!ctxMenu.some((m) => m.label === "Refresh"));
+
+  // Single-window submenu keeps the donut fixed-width (no vertical flex-1 collapse).
+  const claudeSubmenu = claudeRow?.props?.submenu as import("../src/shared/kit.ts").VNode;
+  assert.ok(claudeSubmenu);
+  const pieParent = nodes(claudeSubmenu).find((n) =>
+    n.children?.some(
+      (ch) =>
+        typeof ch === "object" &&
+        ch !== null &&
+        "children" in ch &&
+        ch.children?.some(
+          (g) =>
+            typeof g === "object" &&
+            g !== null &&
+            "type" in g &&
+            g.type === "Chart" &&
+            g.props?.type === "pie",
+        ),
+    ),
+  );
+  assert.ok(pieParent);
+  assert.equal(pieParent.props?.width, 80);
+  assert.ok(!(typeof pieParent.props?.tw === "string" && pieParent.props.tw.includes("flex-1")));
+
+  // 3. Rich tray.content packs connected providers horizontally: [brand icon] + stacked 5h/7d numbers.
+  const richTray = trayView("en");
+  assert.match(richTray.title, /Codex 92%/);
+  assert.ok(!richTray.menu.some((m) => "label" in m && m.label === "Refresh"));
+  assert.ok(richTray.content);
+  assert.equal(richTray.content.props?.height, 22);
+  assert.ok(
+    Number(richTray.content.props?.width) >= 16 && Number(richTray.content.props?.width) <= 240,
+  );
+  const trayNodes = nodes(richTray.content);
+  const trayIcons = trayNodes.filter((n) => n.type === "Icon");
+  assert.equal(trayIcons.length, 2); // Claude + Codex brand icons side by side
+  assert.ok(!trayNodes.some((n) => n.type === "Chart"));
+  const trayText = text(richTray.content);
+  assert.match(trayText, /4%/); // Claude single window
+  assert.match(trayText, /92%/); // Codex 5h top
+  assert.match(trayText, /35%/); // Codex 7d bottom
+  assert.ok(trayText.indexOf("92%") < trayText.indexOf("35%"));
+
+  // Flipping used <-> remaining (4%/92%/35% -> 96%/8%/65%) keeps tray.content width identical (zero jitter).
+  const usedTrayWidth = richTray.content.props?.width;
+  state.toggleDisplayMode();
+  const remTray = trayView("en");
+  assert.equal(remTray.content?.props?.width, usedTrayWidth);
+  state.toggleDisplayMode();
+
+  // Topbar mode toggle matches iconButton height (28) with fixed width to avoid width jitter.
+  const modeBtn = nodes(home).find(
+    (n) => n.type === "ButtonBase" && n.props?.key === "toggle-display-mode",
+  );
+  assert.equal(modeBtn?.props?.height, 28);
+  assert.equal(modeBtn?.props?.width, 44);
+
+  // 4. Compact trayStyle collapses tray.content to gauge icon + single reading and plain title to 92%.
+  state.setTrayStyle("compact");
+  const compactTray = trayView("en");
+  assert.equal(compactTray.title, "92%");
+  assert.ok(compactTray.content);
+  assert.equal(nodes(compactTray.content).filter((n) => n.type === "Icon").length, 1);
+
+  // 5. Extreme values: 0%, 100%, and ultra-long relay name stay within tray width bounds.
+  state.setTrayStyle("rich");
+  state.resetRelayStateForTest([
+    {
+      id: "long",
+      type: "newapi",
+      name: "Enterprise Multi-Region OpenAI Compatible Super Long Gateway Name",
+      baseUrl: "https://relay.example.com",
+      path: "/api/user/self",
+      userId: "1",
+    },
+  ]);
+  incoming = [
+    ...missing(["claude", "codex", "gemini", "grok"]),
+    {
+      id: "relay:long",
+      kind: "relay",
+      relayId: "long",
+      relayType: "newapi",
+      name: "Enterprise Multi-Region OpenAI Compatible Super Long Gateway Name",
+      url: "https://relay.example.com",
+      status: "ok",
+      windows: [],
+      extras: [
+        { id: "balance", labelZh: "余额", labelEn: "Balance", value: "$99,999.99", summary: true },
+      ],
+    },
+  ];
+  await state.refresh();
+  const extremeTray = trayView("en");
+  assert.ok(extremeTray.content);
+  assert.ok(Number(extremeTray.content.props?.width) <= 240);
+
+  state.setTrayCapabilitiesForTest(false, false);
+  state.resetRelayStateForTest([]);
+  vi.restoreAllMocks();
 });

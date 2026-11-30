@@ -10,6 +10,20 @@ import {
   type Window,
 } from "./api.ts";
 import {
+  forecastWindow,
+  history,
+  isTrendable,
+  recordHistory,
+  resetHistoryForTest,
+  sameCycle,
+  sortByUrgency,
+  trends,
+  windowKey,
+  windowTrend,
+  type Sample,
+  type WindowPair,
+} from "./history.ts";
+import {
   detectRelaySiteName,
   isStaticRelayOrigin,
   loadRelay,
@@ -26,22 +40,35 @@ import {
   writeRelayTokens,
 } from "./relay.ts";
 import { errorText, freshness, readJSON, t, writeJSON, type Lang } from "./shared/kit.ts";
-import { DAY, HOUR, type RelayConfig, type RelayType } from "./types.ts";
+import {
+  type DisplayMode,
+  type Forecast,
+  type RelayConfig,
+  type RelayType,
+  type TrayStyle,
+} from "./types.ts";
 
-const WEEK = 7 * DAY;
-const CYCLE_SLACK = 15 * 60_000;
-const HISTORY_KEY = "aiusage:history:v1";
+export {
+  forecastWindow,
+  history,
+  isTrendable,
+  sortByUrgency,
+  trends,
+  windowKey,
+  windowTrend,
+  type DisplayMode,
+  type Forecast,
+  type Sample,
+  type TrayStyle,
+  type WindowPair,
+};
+
 const ALERTED_KEY = "aiusage:alerted:v1";
+const DISPLAY_MODE_KEY = "aiusage:display-mode:v1";
 
-export interface Sample {
-  t: number;
-  used: number;
-}
-
-export interface Forecast {
-  full: boolean;
-  rate: number;
-  runsOutAt?: number;
+interface StoredDisplayMode {
+  mode: DisplayMode;
+  fromInput?: DisplayMode;
 }
 
 export interface NotchActivity {
@@ -63,22 +90,38 @@ export interface RelayFormDraft {
 
 export type FormPhase = "closed" | "editing" | "submitting";
 
-// One sample per window per hour, kept for a week, so trends survive restarts.
-export let history: Record<string, Sample[]> = readJSON(HISTORY_KEY, {});
+export type PanelPage =
+  | { kind: "home" }
+  | { kind: "detail"; providerId: ProviderId; windowKey: string }
+  | { kind: "relayForm"; returnTo?: ProviderId };
+
 let alerted: Record<string, number> = readJSON(ALERTED_KEY, {});
+let storedDisplayMode: StoredDisplayMode | null = readJSON<StoredDisplayMode | null>(
+  DISPLAY_MODE_KEY,
+  null,
+);
 let notchAlerted: Record<string, number> = {};
 const notificationUrls = new Map<string, string>();
 
+export let displayMode: DisplayMode =
+  storedDisplayMode?.mode === "remaining" ? "remaining" : "used";
+export let trayStyle: TrayStyle = "rich";
 export let threshold = 90;
 export let notchActivityEnabled = true;
 export let builtinOptions: BuiltinOptions = {};
 export let canAddRelays = false;
+export let canSubmenu = false;
+export let canTrayContent = false;
+export let canTrayContentIcon = false;
+export let canClipboard = false;
 export let relays: RelayConfig[] = loadRelayConfigs();
 export let items: ProviderUsage[] = initialItems();
 export let updatedAt = 0;
 export let loading = false;
 export let notchActivity: NotchActivity | undefined;
 
+export let page: PanelPage = { kind: "home" };
+export let selectedWindows: Record<string, string> = {};
 export let formPhase: FormPhase = "closed";
 export let formDraft: RelayFormDraft | null = null;
 export let formError = "";
@@ -117,7 +160,36 @@ export function setThreshold(value: number): void {
   threshold = Number.isFinite(value) && value > 0 ? Math.min(100, value) : 0;
 }
 
+export function setDisplayMode(mode: DisplayMode): void {
+  if (displayMode === mode) return;
+  displayMode = mode;
+  storedDisplayMode = { mode, fromInput: storedDisplayMode?.fromInput };
+  writeJSON(DISPLAY_MODE_KEY, storedDisplayMode);
+  $metrix.invalidate();
+}
+
+export function toggleDisplayMode(): void {
+  setDisplayMode(displayMode === "remaining" ? "used" : "remaining");
+}
+
+export function setTrayStyle(style: TrayStyle): void {
+  if (trayStyle === style) return;
+  trayStyle = style;
+  $metrix.invalidate();
+}
+
 export function syncInputs(inputs: Record<string, unknown>): void {
+  if (inputs.displayMode === "used" || inputs.displayMode === "remaining") {
+    const inputMode = inputs.displayMode;
+    if (!storedDisplayMode || storedDisplayMode.fromInput !== inputMode) {
+      displayMode = inputMode;
+      storedDisplayMode = { mode: inputMode, fromInput: inputMode };
+      writeJSON(DISPLAY_MODE_KEY, storedDisplayMode);
+    }
+  }
+  if (inputs.trayStyle === "rich" || inputs.trayStyle === "compact") {
+    trayStyle = inputs.trayStyle;
+  }
   setThreshold(Number(inputs.threshold ?? 90));
   notchActivityEnabled = inputs.notchActivity !== false;
   const claudeCredentials =
@@ -132,11 +204,19 @@ export function syncInputs(inputs: Record<string, unknown>): void {
 export async function probeCapabilities(): Promise<void> {
   if (typeof $metrix.caniuse === "function") {
     try {
-      const [canPerm, canSecret] = await Promise.all([
+      const [canPerm, canSecret, canMenu, canTrayRich, canTrayIcon, canClip] = await Promise.all([
         $metrix.caniuse("permissions.request"),
         $metrix.caniuse("setSecret"),
+        $metrix.caniuse("render.panel.MenuItem"),
+        $metrix.caniuse("render.tray.content"),
+        $metrix.caniuse("render.tray.content.icon"),
+        $metrix.caniuse("navigator.clipboard.writeText"),
       ]);
       canAddRelays = Boolean(canPerm && canSecret);
+      canSubmenu = Boolean(canMenu);
+      canTrayContent = Boolean(canTrayRich);
+      canTrayContentIcon = Boolean(canTrayIcon);
+      canClipboard = Boolean(canClip);
       return;
     } catch {
       // Fall back to runtime object checks below.
@@ -144,56 +224,21 @@ export async function probeCapabilities(): Promise<void> {
   }
   canAddRelays =
     typeof $metrix.permissions?.request === "function" && typeof $metrix.setSecret === "function";
+  canSubmenu = false;
+  canTrayContent = false;
+  canTrayContentIcon = false;
+  canClipboard = typeof navigator?.clipboard?.writeText === "function";
 }
 
-export function windowKey(id: ProviderId, window: Window): string {
-  if (window.span !== undefined || window.name !== undefined) {
-    return `${id}:${window.span ?? ""}:${window.name ?? ""}`;
-  }
-  return `${id}::${window.key ?? ""}`;
-}
-
-export function forecastWindow(id: ProviderId, window: Window): Forecast | null {
-  if (!window.span || !window.resetsAt || window.resetsAt <= Date.now()) return null;
-  const now = Date.now();
-  if (window.used >= 100) return { full: true, rate: 0 };
-  const start = window.resetsAt - window.span;
-  const key = windowKey(id, window);
-  const since = now - Math.max(HOUR, window.span / 7);
-  const samples = history[key] ?? [];
-  const base = samples.find((s) => s.t >= Math.max(start, since) && s.t <= now - 30 * 60_000);
-  const from = base ?? { t: start, used: 0 };
-  const rate = now > from.t ? Math.max(0, (window.used - from.used) / (now - from.t)) : 0;
-  const out = rate > 0 ? now + (100 - window.used) / rate : Number.POSITIVE_INFINITY;
-  return {
-    full: false,
-    rate,
-    runsOutAt: out < window.resetsAt ? out : undefined,
-  };
-}
-
-function sameCycle(a: number | undefined, b: number): boolean {
-  if (a === undefined) return false;
-  if (a === 0 && b === 0) return true;
-  return Math.abs(a - b) <= CYCLE_SLACK;
-}
-
-function record(next: ProviderUsage[]): void {
-  const now = Date.now();
+function alertWindows(next: ProviderUsage[]): void {
   for (const item of next) {
     if (item.status !== "ok") continue;
     for (const window of item.windows) {
       const key = windowKey(item.id, window);
-      const list = (history[key] ?? []).filter((sample) => now - sample.t < WEEK);
-      const last = list.at(-1);
-      if (last && Math.floor(last.t / HOUR) === Math.floor(now / HOUR)) last.used = window.used;
-      else list.push({ t: now, used: window.used });
-      history[key] = list;
       remind(item, window, key);
       maybeActivateNotch(item, window, key);
     }
   }
-  writeJSON(HISTORY_KEY, history);
 }
 
 // At most one reminder per window per reset cycle.
@@ -220,6 +265,7 @@ function remind(item: ProviderUsage, window: Window, key: string): void {
 }
 
 function maybeActivateNotch(item: ProviderUsage, window: Window, key: string): void {
+  if ($metrix.platform === "linux") return;
   const now = Date.now();
   if (notchActivity && notchActivity.expiresAt <= now) notchActivity = undefined;
   if (!notchActivityEnabled) return;
@@ -236,6 +282,7 @@ function maybeActivateNotch(item: ProviderUsage, window: Window, key: string): v
 }
 
 export function activeNotchActivity(): NotchActivity | undefined {
+  if ($metrix.platform === "linux") return undefined;
   if (notchActivity && notchActivity.expiresAt <= Date.now()) {
     notchActivity = undefined;
   }
@@ -296,7 +343,9 @@ export async function refresh(): Promise<void> {
     const tokens = readRelayTokens();
     const next = await loadAll(builtinOptions, relaySnapshot, tokens);
     if (gen !== refreshGen) return;
-    record(next);
+    await recordHistory(next);
+    if (gen !== refreshGen) return;
+    alertWindows(next);
     const activeIds = new Set<ProviderId>([
       ...BUILTIN_IDS,
       ...relays.map((r) => relayProviderId(r.id)),
@@ -330,12 +379,43 @@ export async function refreshRelay(relayId: string): Promise<void> {
   const tokens = readRelayTokens();
   const result = await loadRelay(relay, tokens[relay.id] ?? "");
   if (!relays.some((r) => r.id === relayId)) return;
-  record([result]);
+  await recordHistory([result]);
+  alertWindows([result]);
   const existing = items.find((item) => item.id === pid);
   const merged = mergeUsage(result, existing);
   items = existing ? items.map((item) => (item.id === pid ? merged : item)) : [...items, merged];
   if (merged.status === "ok") updatedAt = Date.now();
   $metrix.invalidate();
+}
+
+export function openDetail(providerId: ProviderId): void {
+  if (formPhase === "submitting") return;
+  if (!items.some((item) => item.id === providerId)) return;
+  formPhase = "closed";
+  formDraft = null;
+  formError = "";
+  page = { kind: "detail", providerId, windowKey: "" };
+  $metrix.invalidate();
+}
+
+export function closeDetail(): void {
+  if (page.kind !== "detail") return;
+  page = { kind: "home" };
+  $metrix.invalidate();
+}
+
+export function selectProviderWindow(providerId: ProviderId, key: string): void {
+  if (selectedWindows[providerId] === key) return;
+  selectedWindows = { ...selectedWindows, [providerId]: key };
+  if (page.kind === "detail" && page.providerId === providerId) {
+    page = { ...page, windowKey: key };
+  }
+  $metrix.invalidate();
+}
+
+export function selectDetailWindow(key: string): void {
+  if (page.kind !== "detail") return;
+  selectProviderWindow(page.providerId, key);
 }
 
 export function openAddRelay(): void {
@@ -353,6 +433,7 @@ export function openAddRelay(): void {
     hasSavedToken: false,
     confirmDelete: false,
   };
+  page = { kind: "relayForm" };
   $metrix.invalidate();
 }
 
@@ -361,6 +442,7 @@ export function openEditRelay(relayId: string): void {
   const relay = relays.find((r) => r.id === relayId);
   if (!relay) return;
   const tokens = readRelayTokens();
+  const returnTo = page.kind === "detail" ? page.providerId : undefined;
   formPhase = "editing";
   formError = "";
   formDraft = {
@@ -374,14 +456,20 @@ export function openEditRelay(relayId: string): void {
     hasSavedToken: Boolean(tokens[relay.id]),
     confirmDelete: false,
   };
+  page = { kind: "relayForm", returnTo };
   $metrix.invalidate();
 }
 
 export function closeRelayForm(): void {
   if (formPhase === "submitting") return;
+  const returnTo = page.kind === "relayForm" ? page.returnTo : undefined;
   formPhase = "closed";
   formDraft = null;
   formError = "";
+  page =
+    returnTo && items.some((item) => item.id === returnTo)
+      ? { kind: "detail", providerId: returnTo, windowKey: "" }
+      : { kind: "home" };
   $metrix.invalidate();
 }
 
@@ -543,9 +631,14 @@ export async function submitRelayForm(lang: Lang = "en"): Promise<boolean> {
       void revokeUnusedOrigin(existing.baseUrl);
     }
 
+    const returnTo = page.kind === "relayForm" ? page.returnTo : undefined;
     formPhase = "closed";
     formDraft = null;
     formError = "";
+    page =
+      returnTo && items.some((item) => item.id === returnTo)
+        ? { kind: "detail", providerId: returnTo, windowKey: "" }
+        : { kind: "home" };
     $metrix.invalidate();
     void refreshRelay(saved.id);
     return true;
@@ -581,18 +674,38 @@ export async function deleteRelay(relayId: string): Promise<void> {
     formPhase = "closed";
     formDraft = null;
     formError = "";
+    page = { kind: "home" };
+  } else if (page.kind === "detail" && page.providerId === pid) {
+    page = { kind: "home" };
   }
   $metrix.invalidate();
   await revokeUnusedOrigin(existing.baseUrl);
 }
 
-/** Test-only helper to reset relay list and form state cleanly between specs. */
+/** Test-only helper to toggle submenu capability in unit specs. */
+export function setCanSubmenuForTest(value: boolean): void {
+  canSubmenu = value;
+}
+
+/** Test-only helper to toggle rich tray.content capabilities in unit specs. */
+export function setTrayCapabilitiesForTest(content: boolean, icon = content): void {
+  canTrayContent = content;
+  canTrayContentIcon = icon;
+}
+
+/** Test-only helper to reset relay list, page, history, and form state cleanly between specs. */
 export function resetRelayStateForTest(nextRelays: RelayConfig[] = []): void {
   relays = [...nextRelays];
   items = initialItems();
+  page = { kind: "home" };
+  selectedWindows = {};
+  displayMode = "used";
+  trayStyle = "rich";
+  storedDisplayMode = null;
   formPhase = "closed";
   formDraft = null;
   formError = "";
   notchActivity = undefined;
   notchAlerted = {};
+  resetHistoryForTest();
 }
