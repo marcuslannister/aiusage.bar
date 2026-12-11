@@ -227,11 +227,14 @@ async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnl
   }
   // Claude Code on macOS renews its token in the Keychain, so an old default file can stay behind.
   // A file that the user selected can be for another account, so it always wins.
-  // shortcut: a revoked renewal stays in use until it expires; drop claudeCache on a failed
-  // renewal if that happens in practice.
   if (fileText) {
+    // The host may expand `~` before the script gets the path.
+    const isDefault = [
+      DEFAULT_CLAUDE_PATH,
+      DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`),
+    ].includes(credPath.trim());
     const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
-    if (credPath.trim() !== DEFAULT_CLAUDE_PATH || isLive(cred)) return { raw: fileText };
+    if (!isDefault || isLive(cred)) return { raw: fileText };
   }
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
@@ -328,9 +331,16 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
   } catch (error) {
     if (!/HTTP 401/.test(errorText(error))) throw error;
     if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
-    cred = await refreshClaude(cred);
-    claudeCache = { source: raw, value: cred };
-    data = await load(cred.access);
+    try {
+      cred = await refreshClaude(cred);
+      claudeCache = { source: raw, value: cred };
+      data = await load(cred.access);
+    } catch (retryError) {
+      // The server refuses the renewal or the renewed token: forget it, so that the next poll
+      // reads the file and the Keychain again. An outage keeps it.
+      if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = undefined;
+      throw retryError;
+    }
   }
 
   const windows: Window[] = [];

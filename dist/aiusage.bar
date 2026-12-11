@@ -1417,8 +1417,9 @@ async function readClaudeRaw(credPath) {
 		fileText = await readFileText(credPath.trim());
 	} catch {}
 	if (fileText) {
+		const isDefault = [DEFAULT_CLAUDE_PATH, DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`)].includes(credPath.trim());
 		const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
-		if (credPath.trim() !== DEFAULT_CLAUDE_PATH || isLive(cred)) return { raw: fileText };
+		if (!isDefault || isLive(cred)) return { raw: fileText };
 	}
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
@@ -1497,12 +1498,17 @@ async function fetchClaude(options = {}) {
 	} catch (error) {
 		if (!/HTTP 401/.test(errorText(error))) throw error;
 		if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
-		cred = await refreshClaude(cred);
-		claudeCache = {
-			source: raw,
-			value: cred
-		};
-		data = await load(cred.access);
+		try {
+			cred = await refreshClaude(cred);
+			claudeCache = {
+				source: raw,
+				value: cred
+			};
+			data = await load(cred.access);
+		} catch (retryError) {
+			if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = void 0;
+			throw retryError;
+		}
 	}
 	const windows = [];
 	const add = (key, span, name) => {

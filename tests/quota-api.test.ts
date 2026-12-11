@@ -140,7 +140,7 @@ const SIGN_IN_AGAIN = "登录已过期，请运行 claude 重新登录";
 
 // Fake Claude sign-in. Each test uses its own file token, because the renewal cache outlives a test.
 function claudeHost(file: string, keychain: (account: string) => string) {
-  const log = { keychainReads: 0, requests: [] as string[], rejected: "" };
+  const log = { keychainReads: 0, requests: [] as string[], rejected: "", renewalStatus: 200 };
   Object.assign($metrix, {
     userName: "alice",
     secret: () => "",
@@ -155,6 +155,7 @@ function claudeHost(file: string, keychain: (account: string) => string) {
     if (requestURL(url).endsWith("/oauth/token")) {
       const refresh = (init!.body as URLSearchParams).get("refresh_token");
       log.requests.push(`renew ${refresh}`);
+      if (log.renewalStatus !== 200) return new Response(null, { status: log.renewalStatus });
       return Response.json({ access_token: `${refresh}-renewed`, expires_in: 3600 });
     }
     const bearer = new Headers(init?.headers).get("Authorization") ?? "";
@@ -226,6 +227,43 @@ test("goes on to the Keychain when the Claude credentials file is only white spa
   });
   await loadProvider("claude");
   assert.deepEqual(log.requests, ["Bearer blank", "Bearer blank"]);
+});
+
+test("drops a rejected token in memory when a renewal does not fix it", async () => {
+  const cases = [
+    { name: "renewal-refused", renewalStatus: 400, next: "Bearer recovery" },
+    { name: "still-rejected", renewalStatus: 200, next: "Bearer recovery" },
+    // An outage keeps the token: its refresh token can be newer than the one in the file.
+    { name: "outage", renewalStatus: 503, next: "Bearer outage-refresh-renewed" },
+  ];
+  for (const { name, renewalStatus, next } of cases) {
+    let keychain = "";
+    const log = claudeHost(oauth(name, 1), () => keychain);
+    await loadProvider("claude");
+
+    keychain = oauth("recovery", Date.now() + 3_600_000);
+    log.rejected = `${name}-refresh-renewed`;
+    log.renewalStatus = renewalStatus;
+    assert.equal((await loadProvider("claude")).status, "error");
+
+    log.rejected = "";
+    log.requests.length = 0;
+    await loadProvider("claude");
+    assert.deepEqual(log.requests, [next], name);
+  }
+});
+
+test("treats the default path with an expanded ~ as the default path", async () => {
+  const log = claudeHost(oauth("expanded", 1), () =>
+    oauth("from-keychain", Date.now() + 3_600_000),
+  );
+  const home = `/Users/${$metrix.userName}`;
+  await loadProvider("claude", { claudeCredentials: `${home}/.claude/.credentials.json` });
+  assert.deepEqual(log.requests, ["Bearer from-keychain"]);
+
+  log.requests.length = 0;
+  await loadProvider("claude", { claudeCredentials: `${home}/work/.claude/.credentials.json` });
+  assert.deepEqual(log.requests, ["renew expanded-refresh", "Bearer expanded-refresh-renewed"]);
 });
 
 test("reads Codex token, optional account ID, code review, additional limits, and credits", async () => {
