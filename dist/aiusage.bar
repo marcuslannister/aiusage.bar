@@ -1354,8 +1354,9 @@ async function readFileText(path) {
 	}
 	if ($metrix.files && typeof $metrix.files.read === "function") {
 		const bytes = await $metrix.files.read(path, { length: 1048576 });
-		if (!bytes.length) throw new Error(`空文件：${path}`);
-		return new TextDecoder().decode(bytes);
+		const text = new TextDecoder().decode(bytes);
+		if (!text.trim()) throw new Error(`空文件：${path}`);
+		return text;
 	}
 	throw new Error(`ENOENT: ${path}`);
 }
@@ -1409,13 +1410,16 @@ function parseClaude(raw) {
 async function readClaudeRaw(credPath) {
 	try {
 		const secret = $metrix.secret("claude");
-		if (secret && secret.trim()) return secret;
+		if (secret && secret.trim()) return { raw: secret };
 	} catch {}
 	let fileText = "";
 	if (credPath.trim()) try {
 		fileText = await readFileText(credPath.trim());
 	} catch {}
-	if (fileText && isLive(fileText)) return fileText;
+	if (fileText) {
+		const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
+		if (credPath.trim() !== DEFAULT_CLAUDE_PATH || isLive(cred)) return { raw: fileText };
+	}
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
 		if (typeof $metrix.caniuse === "function") try {
@@ -1428,16 +1432,21 @@ async function readClaudeRaw(credPath) {
 			const candidates = /^[a-zA-Z0-9._-]+$/.test(userName) ? [userName, "claude-code-user"] : ["claude-code-user"];
 			for (const account of new Set(candidates)) try {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
-				if (item && item.trim() && (!fileText || isLive(item))) return item;
+				if (!item || !item.trim()) continue;
+				if (!fileText) return { raw: item };
+				const cred = parseClaude(item);
+				if (cred && isLive(cred)) return {
+					raw: item,
+					accessOnly: true
+				};
 			} catch {}
 		}
 	}
-	if (fileText) return fileText;
+	if (fileText) return { raw: fileText };
 	throw new Error("未配置凭据");
 }
-function isLive(raw) {
-	const expiresAt = parseClaude(raw)?.expiresAt;
-	return !expiresAt || expiresAt >= Date.now() + 6e4;
+function isLive(cred) {
+	return !cred?.expiresAt || cred.expiresAt >= Date.now() + 6e4;
 }
 async function refreshClaude(cred) {
 	if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
@@ -1463,9 +1472,13 @@ async function refreshClaude(cred) {
 	};
 }
 async function fetchClaude(options = {}) {
-	const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+	const { raw, accessOnly } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
 	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
 	if (!cred) throw new Error("凭据格式无效");
+	if (accessOnly) cred = {
+		...cred,
+		refresh: void 0
+	};
 	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
 		cred = await refreshClaude(cred);
 		claudeCache = {

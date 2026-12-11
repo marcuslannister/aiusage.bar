@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { test } from "vite-plus/test";
+import { test, vi } from "vite-plus/test";
 import { loadProvider } from "../src/api.ts";
 import { host, requestURL } from "./helpers.ts";
 
 host();
+
+const oauth = (name: string, expiresAt: number) =>
+  JSON.stringify({
+    claudeAiOauth: { accessToken: name, refreshToken: `${name}-refresh`, expiresAt },
+  });
 
 test("keeps Gemini quota windows beyond the seventh", async () => {
   Object.assign($metrix, {
@@ -103,10 +108,6 @@ test("falls back from credentials file to macOS Keychain for Claude", async () =
 });
 
 test("uses a live Keychain token when the Claude credentials file has expired", async () => {
-  const oauth = (name: string, expiresAt: number) =>
-    JSON.stringify({
-      claudeAiOauth: { accessToken: name, refreshToken: `${name}-refresh`, expiresAt },
-    });
   let keychain = oauth("keychain", Date.now() + 3_600_000);
   Object.assign($metrix, {
     userName: "alice",
@@ -133,6 +134,98 @@ test("uses a live Keychain token when the Claude credentials file has expired", 
   requests.length = 0;
   await loadProvider("claude");
   assert.deepEqual(requests, ["renew file-refresh"]);
+});
+
+const SIGN_IN_AGAIN = "登录已过期，请运行 claude 重新登录";
+
+// Fake Claude sign-in. Each test uses its own file token, because the renewal cache outlives a test.
+function claudeHost(file: string, keychain: (account: string) => string) {
+  const log = { keychainReads: 0, requests: [] as string[], rejected: "" };
+  Object.assign($metrix, {
+    userName: "alice",
+    secret: () => "",
+    caniuse: async () => true,
+    readFile: async () => file,
+    readCredential: async (_service: string, account: string) => {
+      log.keychainReads++;
+      return keychain(account);
+    },
+  });
+  globalThis.fetch = async (url, init) => {
+    if (requestURL(url).endsWith("/oauth/token")) {
+      const refresh = (init!.body as URLSearchParams).get("refresh_token");
+      log.requests.push(`renew ${refresh}`);
+      return Response.json({ access_token: `${refresh}-renewed`, expires_in: 3600 });
+    }
+    const bearer = new Headers(init?.headers).get("Authorization") ?? "";
+    log.requests.push(bearer);
+    if (bearer === `Bearer ${log.rejected}`) return new Response(null, { status: 401 });
+    return Response.json({ five_hour: { utilization: 33 } });
+  };
+  return log;
+}
+
+test("never renews with the Keychain refresh token that replaced an expired file", async () => {
+  const log = claudeHost(oauth("file-401", 1), () => oauth("keychain-401", Date.now() + 3_600_000));
+  log.rejected = "keychain-401";
+  const usage = await loadProvider("claude");
+  assert.equal(usage.error, SIGN_IN_AGAIN);
+  assert.deepEqual(log.requests, ["Bearer keychain-401"]);
+});
+
+test("keeps a user-selected Claude credentials file ahead of the Keychain", async () => {
+  const log = claudeHost(oauth("custom", 1), () => oauth("other", Date.now() + 3_600_000));
+  const usage = await loadProvider("claude", { claudeCredentials: "~/work/claude.json" });
+  assert.equal(usage.status, "ok");
+  assert.deepEqual(log.requests, ["renew custom-refresh", "Bearer custom-refresh-renewed"]);
+  assert.equal(log.keychainReads, 0);
+});
+
+test("reads the Keychain again only after the renewed file token expires", async () => {
+  let keychain = "";
+  const log = claudeHost(oauth("cached", 1), () => keychain);
+  await loadProvider("claude");
+  assert.deepEqual(log.requests, ["renew cached-refresh", "Bearer cached-refresh-renewed"]);
+
+  keychain = oauth("keychain-later", Date.now() + 36_000_000);
+  log.keychainReads = 0;
+  log.requests.length = 0;
+  await loadProvider("claude");
+  assert.deepEqual(log.requests, ["Bearer cached-refresh-renewed"]);
+  assert.equal(log.keychainReads, 0);
+
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7_200_000);
+  try {
+    log.requests.length = 0;
+    await loadProvider("claude");
+    assert.deepEqual(log.requests, ["Bearer keychain-later"]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("ignores a Keychain record that has no access token", async () => {
+  let second = oauth("second", Date.now() + 3_600_000);
+  const log = claudeHost(oauth("no-access", 1), (account) => (account === "alice" ? "{}" : second));
+  await loadProvider("claude");
+  assert.deepEqual(log.requests, ["Bearer second"]);
+
+  second = "{}";
+  log.requests.length = 0;
+  const usage = await loadProvider("claude");
+  assert.equal(usage.status, "ok");
+  assert.deepEqual(log.requests, ["renew no-access-refresh", "Bearer no-access-refresh-renewed"]);
+});
+
+test("goes on to the Keychain when the Claude credentials file is only white space", async () => {
+  const log = claudeHost(" \n", () => oauth("blank", Date.now() + 3_600_000));
+  await loadProvider("claude");
+  Object.assign($metrix, {
+    readFile: undefined,
+    files: { read: async () => new TextEncoder().encode(" \n") },
+  });
+  await loadProvider("claude");
+  assert.deepEqual(log.requests, ["Bearer blank", "Bearer blank"]);
 });
 
 test("reads Codex token, optional account ID, code review, additional limits, and credits", async () => {

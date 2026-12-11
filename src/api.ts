@@ -136,8 +136,9 @@ async function readFileText(path: string): Promise<string> {
   }
   if ($metrix.files && typeof $metrix.files.read === "function") {
     const bytes = await $metrix.files.read(path, { length: 1_048_576 });
-    if (!bytes.length) throw new Error(`空文件：${path}`);
-    return new TextDecoder().decode(bytes);
+    const text = new TextDecoder().decode(bytes);
+    if (!text.trim()) throw new Error(`空文件：${path}`);
+    return text;
   }
   throw new Error(`ENOENT: ${path}`);
 }
@@ -205,11 +206,12 @@ function parseClaude(raw: string): Credentials | undefined {
   }
 }
 
-async function readClaudeRaw(credPath: string): Promise<string> {
+// accessOnly: the record belongs to Claude Code, so the dashboard must not use its refresh token.
+async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnly?: boolean }> {
   // 1. Manual secret override (highest priority)
   try {
     const secret = $metrix.secret("claude");
-    if (secret && secret.trim()) return secret;
+    if (secret && secret.trim()) return { raw: secret };
   } catch {
     // No manual override configured.
   }
@@ -223,8 +225,14 @@ async function readClaudeRaw(credPath: string): Promise<string> {
       // Fall through to Keychain on macOS.
     }
   }
-  // Claude Code on macOS renews its token in the Keychain, so an old file can stay behind.
-  if (fileText && isLive(fileText)) return fileText;
+  // Claude Code on macOS renews its token in the Keychain, so an old default file can stay behind.
+  // A file that the user selected can be for another account, so it always wins.
+  // shortcut: a revoked renewal stays in use until it expires; drop claudeCache on a failed
+  // renewal if that happens in practice.
+  if (fileText) {
+    const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
+    if (credPath.trim() !== DEFAULT_CLAUDE_PATH || isLive(cred)) return { raw: fileText };
+  }
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
   const allowKeychain = !$metrix.platform || $metrix.platform === "darwin";
@@ -245,9 +253,12 @@ async function readClaudeRaw(credPath: string): Promise<string> {
       for (const account of new Set(candidates)) {
         try {
           const item = await $metrix.readCredential("Claude Code-credentials", account);
-          // An expired file gives way only to a live token: renewing Claude Code's own
-          // refresh token from here could sign it out.
-          if (item && item.trim() && (!fileText || isLive(item))) return item;
+          if (!item || !item.trim()) continue;
+          if (!fileText) return { raw: item };
+          // An expired file gives way only to a live token, without its refresh token:
+          // renewing Claude Code's own refresh token from here could sign it out.
+          const cred = parseClaude(item);
+          if (cred && isLive(cred)) return { raw: item, accessOnly: true };
         } catch {
           // Try next account candidate.
         }
@@ -256,14 +267,13 @@ async function readClaudeRaw(credPath: string): Promise<string> {
   }
 
   // Nothing better than the expired file; its refresh token may still work.
-  if (fileText) return fileText;
+  if (fileText) return { raw: fileText };
   throw new Error("未配置凭据");
 }
 
 // A token without an expiry time counts as live. Same one-minute margin as the renewal.
-function isLive(raw: string): boolean {
-  const expiresAt = parseClaude(raw)?.expiresAt;
-  return !expiresAt || expiresAt >= Date.now() + 60_000;
+function isLive(cred: Credentials | undefined): boolean {
+  return !cred?.expiresAt || cred.expiresAt >= Date.now() + 60_000;
 }
 
 async function refreshClaude(cred: Credentials): Promise<Credentials> {
@@ -289,9 +299,11 @@ async function refreshClaude(cred: Credentials): Promise<Credentials> {
 }
 
 async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage> {
-  const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+  const credPath = options.claudeCredentials || DEFAULT_CLAUDE_PATH;
+  const { raw, accessOnly } = await readClaudeRaw(credPath);
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
   if (!cred) throw new Error("凭据格式无效");
+  if (accessOnly) cred = { ...cred, refresh: undefined };
   if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
     cred = await refreshClaude(cred);
     claudeCache = { source: raw, value: cred };
