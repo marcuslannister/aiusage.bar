@@ -1411,10 +1411,11 @@ async function readClaudeRaw(credPath) {
 		const secret = $metrix.secret("claude");
 		if (secret && secret.trim()) return secret;
 	} catch {}
+	let fileText = "";
 	if (credPath.trim()) try {
-		const fileText = await readFileText(credPath.trim());
-		if (fileText.trim()) return fileText;
+		fileText = await readFileText(credPath.trim());
 	} catch {}
+	if (fileText && isLive(fileText)) return fileText;
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
 		if (typeof $metrix.caniuse === "function") try {
@@ -1427,11 +1428,16 @@ async function readClaudeRaw(credPath) {
 			const candidates = /^[a-zA-Z0-9._-]+$/.test(userName) ? [userName, "claude-code-user"] : ["claude-code-user"];
 			for (const account of new Set(candidates)) try {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
-				if (item && item.trim()) return item;
+				if (item && item.trim() && (!fileText || isLive(item))) return item;
 			} catch {}
 		}
 	}
+	if (fileText) return fileText;
 	throw new Error("未配置凭据");
+}
+function isLive(raw) {
+	const expiresAt = parseClaude(raw)?.expiresAt;
+	return !expiresAt || expiresAt >= Date.now() + 6e4;
 }
 async function refreshClaude(cred) {
 	if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");

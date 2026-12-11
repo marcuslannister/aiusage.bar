@@ -215,14 +215,16 @@ async function readClaudeRaw(credPath: string): Promise<string> {
   }
 
   // 2. Local credentials file (~/.claude/.credentials.json or user-selected path)
+  let fileText = "";
   if (credPath.trim()) {
     try {
-      const fileText = await readFileText(credPath.trim());
-      if (fileText.trim()) return fileText;
+      fileText = await readFileText(credPath.trim());
     } catch {
       // Fall through to Keychain on macOS.
     }
   }
+  // Claude Code on macOS renews its token in the Keychain, so an old file can stay behind.
+  if (fileText && isLive(fileText)) return fileText;
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
   const allowKeychain = !$metrix.platform || $metrix.platform === "darwin";
@@ -243,7 +245,9 @@ async function readClaudeRaw(credPath: string): Promise<string> {
       for (const account of new Set(candidates)) {
         try {
           const item = await $metrix.readCredential("Claude Code-credentials", account);
-          if (item && item.trim()) return item;
+          // An expired file gives way only to a live token: renewing Claude Code's own
+          // refresh token from here could sign it out.
+          if (item && item.trim() && (!fileText || isLive(item))) return item;
         } catch {
           // Try next account candidate.
         }
@@ -251,7 +255,15 @@ async function readClaudeRaw(credPath: string): Promise<string> {
     }
   }
 
+  // Nothing better than the expired file; its refresh token may still work.
+  if (fileText) return fileText;
   throw new Error("未配置凭据");
+}
+
+// A token without an expiry time counts as live. Same one-minute margin as the renewal.
+function isLive(raw: string): boolean {
+  const expiresAt = parseClaude(raw)?.expiresAt;
+  return !expiresAt || expiresAt >= Date.now() + 60_000;
 }
 
 async function refreshClaude(cred: Credentials): Promise<Credentials> {

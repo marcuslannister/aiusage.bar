@@ -102,6 +102,39 @@ test("falls back from credentials file to macOS Keychain for Claude", async () =
   assert.deepEqual(calls, [{ service: "Claude Code-credentials", account: "alice" }]);
 });
 
+test("uses a live Keychain token when the Claude credentials file has expired", async () => {
+  const oauth = (name: string, expiresAt: number) =>
+    JSON.stringify({
+      claudeAiOauth: { accessToken: name, refreshToken: `${name}-refresh`, expiresAt },
+    });
+  let keychain = oauth("keychain", Date.now() + 3_600_000);
+  Object.assign($metrix, {
+    userName: "alice",
+    secret: () => "",
+    caniuse: async () => true,
+    readFile: async () => oauth("file", 1),
+    readCredential: async () => keychain,
+  });
+  const requests: string[] = [];
+  globalThis.fetch = async (url, init) => {
+    if (requestURL(url).endsWith("/oauth/token")) {
+      requests.push(`renew ${(init!.body as URLSearchParams).get("refresh_token")}`);
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    }
+    requests.push(new Headers(init?.headers).get("Authorization") ?? "");
+    return Response.json({ five_hour: { utilization: 33 } });
+  };
+  const usage = await loadProvider("claude");
+  assert.equal(usage.status, "ok");
+  assert.deepEqual(requests, ["Bearer keychain"]);
+
+  // An expired Keychain token does not replace the file: Claude Code owns its refresh token.
+  keychain = oauth("keychain-expired", 1);
+  requests.length = 0;
+  await loadProvider("claude");
+  assert.deepEqual(requests, ["renew file-refresh"]);
+});
+
 test("reads Codex token, optional account ID, code review, additional limits, and credits", async () => {
   let tokens: Record<string, string> = {
     access_token: "old",
