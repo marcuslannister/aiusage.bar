@@ -10,7 +10,7 @@ const mark = iconDataUri(
 const manifest: BarManifest = {
   id: "aiusage",
   title: "AI Usage",
-  version: "0.3.0",
+  version: "0.4.0",
   minAppVersion: "0.4.0",
   description:
     "Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view.",
