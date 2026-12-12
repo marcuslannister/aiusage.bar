@@ -10,7 +10,7 @@ Keep track of subscription quotas for **Claude Code, Codex, Gemini, and Grok** a
 
 ## What You Can Do
 
-- **Watch AI subscriptions in one place**: See 5-hour and weekly limits, model-specific windows, plan tiers, extra usage spend, and credit balances across **Claude Code**, **Codex**, **Gemini**, and **Grok** — sorted automatically by highest usage so bottlenecks stay at the top.
+- **Watch AI subscriptions in one place**: See 5-hour and weekly limits, model-specific windows, plan tiers, extra usage spend, and credit balances across **Claude Code**, **Codex**, **Gemini**, and **Grok**. Providers keep their positions as usage changes. The header highlights the most urgent quota.
 - **Add your own AI relays**: Manage **sub2api**, **new-api / one-api**, **OpenRouter**, and custom usage endpoints right inside the panel (`Cmd/Ctrl+N`) to monitor daily/weekly/monthly quotas, rate limits, reset times, and wallet balances.
 - **Spot burn-rate spikes early**: Every quota window displays a 7-day sparkline, an elapsed-time marker with an “Ahead” pace warning, and projected run-out times on hover.
 - **Stay informed anywhere on your screen**: Glance at top usage in the menu bar, expand the screen notch (Metrix.Bar Plus), pin desktop widgets, and get a quiet reminder once per cycle when usage crosses your threshold (default 90%). Clicking a service or notification jumps straight to its usage page.

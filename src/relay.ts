@@ -287,7 +287,7 @@ export async function writeRelayTokens(tokens: Record<string, string>): Promise<
   }
   const encoded = JSON.stringify(clean);
   if (new TextEncoder().encode(encoded).byteLength > MAX_SECRET_BYTES) {
-    throw new Error("中转站密钥总大小超出系统钥匙串上限（2560 字节）");
+    throw new RangeError("中转站密钥总大小超出系统钥匙串上限（2560 字节）");
   }
   if (typeof $metrix.setSecret !== "function") {
     throw new Error("当前 Metrix.Bar 版本不支持保存密钥");
@@ -1027,7 +1027,7 @@ export async function loadRelay(relay: RelayConfig, token: string): Promise<Prov
       relayId: relay.id,
       relayType: relay.type,
       windows: [],
-      error: errorText(error),
+      error: token ? errorText(error).replaceAll(token, "•••") : errorText(error),
     };
   }
 }

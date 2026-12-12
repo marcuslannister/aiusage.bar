@@ -58,7 +58,7 @@ const TONE_HEX: Record<Tone, string> = {
   success: "#22c55e",
   warning: "#f59e0b",
   danger: "#ef4444",
-  accent: "#3b82f6",
+  accent: "#737373",
   muted: "#9ca3af",
 };
 
@@ -66,7 +66,7 @@ const TONE_TEXT: Record<Tone, string> = {
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",
-  accent: "text-accent",
+  accent: "text-text",
   muted: "text-textMuted",
 };
 
@@ -74,7 +74,7 @@ const TONE_TOKEN: Record<Tone, string> = {
   success: "success",
   warning: "warning",
   danger: "danger",
-  accent: "accent",
+  accent: "text",
   muted: "textMuted",
 };
 
@@ -92,12 +92,8 @@ export function toneText(tone: Tone): string {
   return TONE_TEXT[tone];
 }
 
-export function glass(interactive = false, style: "regular" | "clear" = "regular") {
-  return { type: "glass" as const, style, tint: "surface", interactive };
-}
-
 // Quiet by default: secondary actions such as refresh stay out of the way until
-// hovered. `strong` keeps a filled glass target for primary controls.
+// hovered. `strong` keeps a filled target for primary controls.
 export function iconButton(
   name: IconName,
   onClick: () => void,
@@ -116,7 +112,7 @@ export function iconButton(
   const iconSize = options.strong ? Math.min(18, Math.round(size * 0.54)) : 15;
   const inline = (SVG_BODIES as Partial<Record<IconName, string>>)[name];
   const busy = Boolean(options.spin);
-  const disabled = Boolean(options.disabled) && !busy;
+  const disabled = Boolean(options.disabled || busy);
   const iconNode = busy
     ? h("Icon", {
         ...(inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] }),
@@ -135,8 +131,6 @@ export function iconButton(
       })
     : Icon(name, iconSize, options.color ?? (options.strong ? undefined : "textMuted"));
 
-  // Avoid stacking `opacity-40` on top of ButtonBase's own disabled dimming
-  // (which makes a muted spinning icon nearly invisible on glass panels).
   return h(
     "ButtonBase",
     {
@@ -146,11 +140,89 @@ export function iconButton(
       center: true,
       label: options.label ?? options.tooltip ?? name,
       disabled,
+      dimDisabled: !busy,
+      focusRingColor: "text",
       tooltip: options.tooltip,
-      tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${disabled || busy ? "" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
-      ...(disabled || busy ? {} : { onClick }),
+      tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${disabled ? "" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+      ...(disabled ? {} : { onClick }),
     },
     iconNode,
+  );
+}
+
+export function segments<Value extends string>(options: {
+  key: string;
+  label: string;
+  value: Value;
+  items: { value: Value; label: string }[];
+  width: number;
+  disabled?: boolean;
+  onChange: (value: Value) => void;
+}): VNode {
+  const { key, label, items, width, disabled = false } = options;
+  const selected = items.findIndex((item) => item.value === options.value);
+  return h(
+    "SegmentedBase",
+    {
+      key,
+      label,
+      value: selected,
+      disabled,
+      onChange: (index: number) => {
+        const item = items[index];
+        if (item && !disabled) options.onChange(item.value);
+      },
+    },
+    h(
+      "Part",
+      { name: "track", tw: "p-0.5 rounded-md border border-border bg-surface" },
+      ...items.map((item, index) => {
+        const active = index === selected;
+        return h(
+          "Part",
+          {
+            name: "segment",
+            index,
+            label: item.label,
+            tooltip: item.label,
+            width,
+            height: 24,
+            focusRingColor: "text",
+            focusRingOffset: 0,
+            tw: `rounded px-1 ${active ? "bg-text" : ""} ${disabled ? "" : active ? "cursor-pointer hover:opacity-90 active:opacity-80" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+          },
+          T(item.label, {
+            tw: "text-[11px] font-medium truncate",
+            textColor: active ? "background" : "text",
+          }),
+        );
+      }),
+    ),
+  );
+}
+
+export function actionButton(
+  key: string,
+  label: string,
+  onClick: () => void,
+  disabled = false,
+  kind: "primary" | "secondary" | "danger" = "primary",
+): VNode {
+  const primary = kind === "primary";
+  const ink = primary ? "background" : kind === "danger" ? "danger" : "text";
+  return h(
+    "ButtonBase",
+    {
+      key,
+      label,
+      disabled,
+      height: 30,
+      focusRingColor: "text",
+      tw: `px-3 rounded-md border gap-1.5 ${primary ? "bg-text border-text min-w-[82px]" : "border-border"} ${disabled ? "" : primary ? "cursor-pointer hover:opacity-90 active:opacity-80" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+      ...(disabled ? {} : { onClick }),
+    },
+    kind === "danger" ? Icon("trash", 13, ink) : null,
+    T(label, { tw: "text-[12px] font-medium", textColor: ink }),
   );
 }
 
@@ -188,7 +260,6 @@ export function panel(
     preferredWidth: width,
     ...(height !== null ? { preferredHeight: height } : {}),
     safeArea: true,
-    ...(look ? { material: glass(false, "clear") } : {}),
     tw: "size-full min-w-0 min-h-0 text-text",
     ...extraProps,
   };
@@ -198,7 +269,10 @@ export function panel(
     root,
     h(
       "Themed",
-      { theme: prefersDark() ? look.dark : look.light, tw: "size-full min-w-0 min-h-0" },
+      {
+        theme: prefersDark() ? look.dark : look.light,
+        tw: "size-full min-w-0 min-h-0 bg-background text-text",
+      },
       ...children,
     ),
   );
@@ -294,41 +368,47 @@ export function dot(tone: Tone, size = 8): VNode {
 export function usageBar(used: number, tone: Tone, elapsed: number | null = null): VNode {
   return h(
     "Box",
-    { height: 6, fillWidth: true },
-    // A translucent track reads on every theme, unlike a fixed border color.
+    { height: 5, fillWidth: true },
     h("Box", {
       absolute: true,
       top: 0,
       left: 0,
-      height: 6,
-      radius: 3,
+      height: 5,
       widthPercent: 100,
-      background: "textMuted",
-      opacity: 0.18,
+      background: "text",
+      opacity: 0.14,
     }),
     used > 0
       ? h("Box", {
           absolute: true,
           top: 0,
           left: 0,
-          height: 6,
-          radius: 3,
-          widthPercent: Math.max(1.5, Math.min(100, used)),
+          height: 5,
+          widthPercent: Math.max(1, Math.min(100, used)),
           background: toneToken(tone),
         })
       : null,
     elapsed === null
       ? null
-      : h("Box", {
-          absolute: true,
-          top: -2,
-          height: 10,
-          width: 2,
-          radius: 1,
-          leftPercent: Math.max(0, Math.min(99, elapsed)),
-          background: "text",
-          opacity: 0.45,
-        }),
+      : h(
+          "Box",
+          {
+            absolute: true,
+            top: -3,
+            height: 11,
+            width: 3,
+            leftPercent: Math.max(0, Math.min(97, elapsed)),
+            background: "background",
+          },
+          h("Box", {
+            absolute: true,
+            top: 0,
+            left: 1,
+            width: 1,
+            height: 11,
+            background: "textMuted",
+          }),
+        ),
   );
 }
 
@@ -345,9 +425,7 @@ export function setup(options: {
     Icon(options.icon, 24, "textMuted"),
     T(options.title, { tw: "text-[14px] font-semibold text-center" }),
     T(options.body, { tw: "text-[12px] text-textMuted text-center leading-snug" }),
-    options.action
-      ? h("Button", { text: options.action.label, onClick: options.action.onClick, tw: "mt-2" })
-      : null,
+    options.action ? actionButton("setup", options.action.label, options.action.onClick) : null,
   );
 }
 

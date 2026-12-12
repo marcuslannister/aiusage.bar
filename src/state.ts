@@ -372,20 +372,33 @@ export async function refresh(): Promise<void> {
   }
 }
 
+const refreshingRelays = new Set<RelayConfig>();
+
+export function relayRefreshing(relayId: string): boolean {
+  return relays.some((relay) => relay.id === relayId && refreshingRelays.has(relay));
+}
+
 export async function refreshRelay(relayId: string): Promise<void> {
   const relay = relays.find((r) => r.id === relayId);
-  if (!relay) return;
-  const pid = relayProviderId(relay.id);
-  const tokens = readRelayTokens();
-  const result = await loadRelay(relay, tokens[relay.id] ?? "");
-  if (!relays.some((r) => r.id === relayId)) return;
-  await recordHistory([result]);
-  alertWindows([result]);
-  const existing = items.find((item) => item.id === pid);
-  const merged = mergeUsage(result, existing);
-  items = existing ? items.map((item) => (item.id === pid ? merged : item)) : [...items, merged];
-  if (merged.status === "ok") updatedAt = Date.now();
+  if (!relay || refreshingRelays.has(relay)) return;
+  refreshingRelays.add(relay);
   $metrix.invalidate();
+  try {
+    const pid = relayProviderId(relayId);
+    const tokens = readRelayTokens();
+    const result = await loadRelay(relay, tokens[relay.id] ?? "");
+    if (!relays.includes(relay)) return;
+    await recordHistory([result]);
+    if (!relays.includes(relay)) return;
+    alertWindows([result]);
+    const existing = items.find((item) => item.id === pid);
+    const merged = mergeUsage(result, existing);
+    items = existing ? items.map((item) => (item.id === pid ? merged : item)) : [...items, merged];
+    if (merged.status === "ok") updatedAt = Date.now();
+  } finally {
+    refreshingRelays.delete(relay);
+    $metrix.invalidate();
+  }
 }
 
 export function openDetail(providerId: ProviderId): void {
@@ -475,7 +488,7 @@ export function closeRelayForm(): void {
 
 export function updateRelayDraft(patch: Partial<RelayFormDraft>): void {
   if (!formDraft || formPhase !== "editing") return;
-  formDraft = { ...formDraft, ...patch };
+  formDraft = { ...formDraft, confirmDelete: false, ...patch };
   formError = "";
   $metrix.invalidate();
 }
@@ -643,7 +656,14 @@ export async function submitRelayForm(lang: Lang = "en"): Promise<boolean> {
     void refreshRelay(saved.id);
     return true;
   } catch (error) {
-    formError = errorText(error);
+    formError =
+      error instanceof RangeError
+        ? t(lang, "中转站密钥总大小超过 2560 字节", "Relay keys exceed the 2560-byte limit")
+        : t(
+            lang,
+            "保存失败，请检查权限后重试",
+            "Could not save the relay. Check permissions and retry.",
+          );
     return false;
   } finally {
     if (formPhase === "submitting") formPhase = "editing";
@@ -665,8 +685,8 @@ export async function deleteRelay(relayId: string): Promise<void> {
     delete tokens[relayId];
     try {
       await writeRelayTokens(tokens);
-    } catch (error) {
-      $metrix.log("aiusage delete relay token failed", errorText(error));
+    } catch {
+      $metrix.log("aiusage delete relay token failed");
     }
   }
 

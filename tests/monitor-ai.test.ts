@@ -30,7 +30,15 @@ const missing = (ids: ("claude" | "codex" | "gemini" | "grok")[]): ProviderUsage
   }));
 
 test("shows all four built-in providers while loading", () => {
+  const appearance = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => appearance);
   const tree = renderPanel("en");
+  vi.unstubAllGlobals();
+  assert.equal(nodes(tree).find((n) => n.type === "Themed")?.props?.theme, "white");
+  appearance.matches = true;
+  appearance.dispatchEvent(new Event("change"));
+  const dark = renderPanel("en");
+  assert.equal(nodes(dark).find((n) => n.type === "Themed")?.props?.theme, "vantablack");
   const body = text(tree);
   for (const name of ["Claude", "Codex", "Gemini", "Grok"]) assert.ok(body.includes(name));
   assert.match(text(widgetView("en").small), /Reading usage/);
@@ -100,7 +108,10 @@ test("summarizes fresh samples while preserving stale usage for its provider", a
   };
   await state.refresh();
   const panel = renderPanel("zh");
-  assert.match(text(panel).split("\n")[1]!, /Codex 5 小时 已用 5%/);
+  const summary = nodes(panel).find((node) => node.props?.key === "quota-summary");
+  assert.match(text(summary), /Codex\s+5%\s+已用\s+5 小时/);
+  assert.doesNotMatch(text(summary), /Claude|99%/);
+  assert.match(text(widgetView("zh").small), /Codex/);
   assert.equal(trayView("zh").title, "5%");
   assert.match(text(panel), /99%/);
 });
@@ -323,7 +334,10 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
   state.setCanSubmenuForTest(true);
   const home = renderPanel("en");
   const homeText = text(home);
-  assert.match(homeText, /1 more/);
+  assert.match(homeText, /2 more/);
+  assert.match(homeText, /First projected to run out/);
+  assert.match(homeText, /5 hours[\s\S]+7 days/);
+  assert.doesNotMatch(homeText, /Sonnet|Opus/);
   assert.ok(!homeText.includes("Codex"));
   assert.ok(!homeText.includes("Gemini"));
 
@@ -355,8 +369,23 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
   assert.equal(series[1]?.points[0]?.y, 100);
   assert.equal(series[1]?.points.at(-1)?.y, 0);
 
+  const windowPicker = nodes(submenu).find((node) => node.props?.key === "detail-win:claude")!;
+  (windowPicker.props!.onChange as (index: number) => void)(1);
+  assert.equal(state.selectedWindows.claude, state.windowKey("claude", incoming[0]!.windows[1]!));
+  (windowPicker.props!.onChange as (index: number) => void)(0);
+
   // 2. Display mode switch: "remaining" reflects 20% left across panel, tray, notch, widgets.
-  click(find(home, "Used"));
+  const mode = nodes(home).find((node) => node.props?.key === "toggle-display-mode")!;
+  const ticks = (tree: typeof home) =>
+    nodes(tree).flatMap((n) =>
+      typeof n.props?.leftPercent === "number" ? [n.props.leftPercent] : [],
+    );
+  assert.match(homeText, /time elapsed/);
+  assert.equal(ticks(home)[0], 55);
+  (mode.props!.onChange as (index: number) => void)(1);
+  const remaining = renderPanel("en");
+  assert.match(text(remaining), /time left/);
+  assert.equal(ticks(remaining)[0], 45);
   assert.equal(state.displayMode, "remaining");
   assert.equal(trayView("en").title, "20%");
   assert.ok(trayView("en").menu.some((m) => "checked" in m && m.checked === true));
@@ -384,7 +413,7 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
 
   // 4. Metrix.Bar 0.4.0 fallback path: inline detail page still works when MenuItem is absent.
   state.setCanSubmenuForTest(false);
-  click(find(renderPanel("en"), "Claude"));
+  click(nodes(renderPanel("en")).find((n) => n.props?.key === "open-detail:claude")!);
   const fallbackDetail = renderPanel("en");
   assert.match(text(fallbackDetail), /Past cycles left/);
   click(find(fallbackDetail, "Back"));
@@ -545,12 +574,9 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   assert.equal(remTray.content?.props?.width, usedTrayWidth);
   state.toggleDisplayMode();
 
-  // Topbar mode toggle matches iconButton height (28) with fixed width to avoid width jitter.
-  const modeBtn = nodes(home).find(
-    (n) => n.type === "ButtonBase" && n.props?.key === "toggle-display-mode",
-  );
-  assert.equal(modeBtn?.props?.height, 28);
-  assert.equal(modeBtn?.props?.width, 44);
+  const modeBtn = nodes(home).find((n) => n.props?.key === "toggle-display-mode");
+  assert.equal(modeBtn?.props?.value, 0);
+  assert.equal(text(modeBtn), "Used\nLeft");
 
   // 4. Compact trayStyle collapses tray.content to gauge icon + single reading and plain title to 92%.
   state.setTrayStyle("compact");
@@ -595,4 +621,50 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   state.setTrayCapabilitiesForTest(false, false);
   state.resetRelayStateForTest([]);
   vi.restoreAllMocks();
+});
+
+test("keeps a non-resetting full quota ahead of forecasts and bounds all widget meters", async () => {
+  state.resetRelayStateForTest([
+    {
+      id: "full",
+      userId: "",
+      name: "Relay",
+      type: "generic",
+      baseUrl: "https://relay.example.com",
+      path: "/v1/usage",
+    },
+  ]);
+  incoming = [
+    {
+      id: "claude",
+      name: "Claude",
+      kind: "builtin",
+      status: "ok",
+      windows: [{ used: 82, span: 5 * HOUR, resetsAt: Date.now() + 4 * HOUR }],
+    },
+    {
+      id: "relay:full",
+      name: "Relay / AP Southeast ".repeat(8),
+      kind: "relay",
+      status: "ok",
+      windows: [
+        { used: 102, name: "Quota" },
+        { used: 0, name: "Credits" },
+      ],
+    },
+  ];
+  await state.refresh();
+  const panel = renderPanel("en");
+  const summary = nodes(panel).find((node) => node.props?.key === "quota-summary");
+  assert.match(text(summary), /Limit reached[\s\S]+Relay[\s\S]+100%/);
+  assert.equal(nodes(panel).filter((n) => n.props?.leftPercent !== undefined).length, 1);
+  const widgets = widgetView("en");
+  for (const tree of Object.values(widgets)) {
+    const meters = nodes(tree).filter((n) => n.type === "Progress");
+    assert.ok(meters.length > 0);
+    assert.ok(
+      meters.every((node) => Number(node.props?.value) >= 0 && Number(node.props?.value) <= 1),
+    );
+    assert.match(text(tree), /100%/);
+  }
 });

@@ -12,7 +12,7 @@ import {
   writeRelayTokens,
 } from "../src/relay.ts";
 import { DAY, type RelayConfig } from "../src/types.ts";
-import { host, requestURL } from "./helpers.ts";
+import { capture, click, host, nodes, requestURL, text } from "./helpers.ts";
 
 const baseRelay = (overrides: Partial<RelayConfig> = {}): RelayConfig => ({
   id: "relay-1",
@@ -255,4 +255,76 @@ test("manages relay lifecycle with synchronous permission request, keychain secr
   assert.deepEqual(revoked[0], {
     network: [{ origin: "http://10.0.0.5:8080", fromURL: true, allowHTTP: true }],
   });
+});
+
+test("edits relays with masked credentials, keyboard submission and explicit deletion", async () => {
+  const { secrets } = host();
+  const state = await import("../src/state.ts");
+  const { renderPanel } = await import("../src/views.ts");
+  const relay = baseRelay();
+  state.resetRelayStateForTest([relay]);
+  secrets.set("relayTokens", JSON.stringify({ [relay.id]: "fixture-saved-token" }));
+  state.openEditRelay(relay.id);
+  const control = (key: string) =>
+    nodes(renderPanel("en")).find((node) => node.props?.key === key)!;
+  const panel = renderPanel("en");
+  assert.doesNotMatch(JSON.stringify(panel), /fixture-saved-token/);
+  assert.equal(control("relay-token").props?.password, true);
+  assert.equal(control("relay-token").props?.value, "");
+  assert.match(String(control("relay-token").props?.placeholder), /keep saved key/);
+  (control("relay-type").props!.onChange as (index: number) => void)(1);
+  assert.equal(control("relay-path").props?.value, "/api/user/self");
+  assert.ok(control("relay-user-id"));
+  await capture("aiusage-edit", renderPanel("en"));
+  await capture("aiusage-edit-zh", renderPanel("zh"));
+  let requests = 0;
+  Object.assign($metrix, {
+    permissions: {
+      request: async () => {
+        requests++;
+        return { granted: false };
+      },
+    },
+  });
+  (control("relay-user-id").props!.onSubmit as () => void)();
+  const busy = renderPanel("en");
+  assert.equal(control("relay-save").props?.disabled, true);
+  assert.equal(control("relay-type").props?.disabled, true);
+  click(control("relay-save"));
+  state.closeRelayForm();
+  await Promise.resolve();
+  assert.equal(requests, 1);
+  assert.match(text(renderPanel("en")), /permission/);
+  assert.equal(renderPanel("en").props?.preferredHeight, busy.props?.preferredHeight);
+  click(control("relay-delete"));
+  assert.equal(state.relays.length, 1);
+  click(control("relay-confirm-delete"));
+  assert.equal(state.relays.length, 0);
+  await Promise.resolve();
+  assert.equal(secrets.size, 0);
+});
+
+test("disables the relay refresh button in flight and masks echoed secrets in errors", async () => {
+  const { secrets } = host();
+  const state = await import("../src/state.ts");
+  const { renderPanel } = await import("../src/views.ts");
+  const relay = baseRelay();
+  state.resetRelayStateForTest([relay]);
+  secrets.set("relayTokens", JSON.stringify({ [relay.id]: "fixture-token" }));
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json({ error: "Rejected fixture-token" }, { status: 401 });
+  };
+  state.openDetail("relay:relay-1");
+  const refreshButton = () =>
+    nodes(renderPanel("en")).find((node) => node.props?.key === "detail-refresh:relay:relay-1")!;
+  const request = state.refreshRelay(relay.id);
+  assert.equal(refreshButton().props?.disabled, true);
+  await state.refreshRelay(relay.id);
+  await request;
+  assert.equal(calls, 1);
+  assert.equal(refreshButton().props?.disabled, false);
+  assert.match(text(renderPanel("en")), /Rejected/);
+  assert.doesNotMatch(JSON.stringify(renderPanel("en")), /fixture-token/);
 });
