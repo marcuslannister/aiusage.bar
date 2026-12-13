@@ -1371,6 +1371,46 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
   );
 }
 
+function detailTrigger(
+  item: ProviderUsage,
+  lang: Lang,
+  key: string,
+  label: string,
+  content: VNode,
+  tooltip?: string,
+) {
+  const contextMenu = tooltip && providerContextMenu(item, lang);
+  const row = h(
+    "Row",
+    { tw: "w-full items-center gap-2 min-w-0" },
+    h("Box", { tw: "flex-1 min-w-0" }, content),
+    Icon("chevronRight", 13, "textMuted"),
+  );
+  const props = {
+    key,
+    label,
+    focusRingColor: "text",
+    focusRingOffset: -2,
+    ...(tooltip ? { tooltip } : {}),
+    ...(contextMenu ? { contextMenu } : {}),
+    tw: "w-full px-2 py-1.5 rounded-md cursor-pointer hover:bg-text/5 active:bg-text/15 focus-visible:bg-text/10",
+  };
+  return canSubmenu
+    ? h(
+        "MenuItem",
+        {
+          ...props,
+          trigger: "hover",
+          placement: "auto",
+          submenuWidth: SUBMENU_WIDTH,
+          showChevron: false,
+          submenu: detailSubmenu(item, lang),
+        },
+        row,
+      )
+    : h("ButtonBase", { ...props, onClick: () => openDetail(item.id) }, row);
+}
+
 function providerHeader(item: ProviderUsage, lang: Lang): VNode {
   const tip = canSubmenu
     ? t(
@@ -1379,47 +1419,18 @@ function providerHeader(item: ProviderUsage, lang: Lang): VNode {
         "Hover or click for trends & details · right-click for actions",
       )
     : t(lang, "查看历史趋势与详情", "View history trends & details");
-  const contextMenu = providerContextMenu(item, lang);
-
-  // Built-in and custom relay rows share the exact same full-width layout so
-  // every trailing chevron aligns on one clean vertical axis.
-  const interactive = canSubmenu
-    ? h(
-        "MenuItem",
-        {
-          key: `open-detail:${item.id}`,
-          focusRingColor: "text",
-          focusRingOffset: -2,
-          label: item.name,
-          tooltip: tip,
-          trigger: "hover",
-          placement: "auto",
-          submenuWidth: SUBMENU_WIDTH,
-          showChevron: true,
-          submenu: detailSubmenu(item, lang),
-          ...(contextMenu ? { contextMenu } : {}),
-        },
-        providerHeaderContent(item, lang),
-      )
-    : h(
-        "ButtonBase",
-        {
-          key: `open-detail:${item.id}`,
-          focusRingColor: "text",
-          focusRingOffset: -2,
-          label: item.name,
-          fontWeight: 400,
-          tooltip: tip,
-          fillWidth: true,
-          ...(contextMenu ? { contextMenu } : {}),
-          tw: "flex-row items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
-          onClick: () => openDetail(item.id),
-        },
-        providerHeaderContent(item, lang),
-        Icon("chevronRight", 13, "textMuted"),
-      );
-
-  return h("Box", { key: item.id, tw: "px-2 min-w-0", fillWidth: true }, interactive);
+  return h(
+    "Box",
+    { key: item.id, tw: "px-2 min-w-0", fillWidth: true },
+    detailTrigger(
+      item,
+      lang,
+      `open-detail:${item.id}`,
+      item.name,
+      providerHeaderContent(item, lang),
+      tip,
+    ),
+  );
 }
 
 function providerBlock(item: ProviderUsage, lang: Lang): VNode {
@@ -1446,37 +1457,13 @@ function providerBlock(item: ProviderUsage, lang: Lang): VNode {
     ? h(
         "Box",
         { tw: "px-2 min-w-0", fillWidth: true },
-        canSubmenu
-          ? h(
-              "MenuItem",
-              {
-                key: `more:${item.id}`,
-                focusRingColor: "text",
-                focusRingOffset: -2,
-                label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
-                trigger: "hover",
-                placement: "auto",
-                submenuWidth: SUBMENU_WIDTH,
-                showChevron: true,
-                submenu: detailSubmenu(item, lang),
-              },
-              T(overflowLabel, { tw: "text-[11px] text-textMuted truncate" }),
-            )
-          : h(
-              "ButtonBase",
-              {
-                key: `more:${item.id}`,
-                focusRingColor: "text",
-                focusRingOffset: -2,
-                label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
-                fontWeight: 400,
-                fillWidth: true,
-                tw: "flex-row items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
-                onClick: () => openDetail(item.id),
-              },
-              T(overflowLabel, { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }),
-              Icon("chevronRight", 12, "textMuted"),
-            ),
+        detailTrigger(
+          item,
+          lang,
+          `more:${item.id}`,
+          t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
+          T(overflowLabel, { tw: "text-[11px] text-textMuted truncate min-w-0" }),
+        ),
       )
     : null;
 

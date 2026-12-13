@@ -345,6 +345,21 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
     (n) => n.type === "MenuItem" && n.props?.key === "open-detail:claude",
   );
   assert.ok(menuItem, "expected MenuItem for Claude");
+  const { Icon } = await import("../src/shared/kit.ts");
+  const arrow = Icon("chevronRight").props;
+  const more = nodes(home).find((n) => n.props?.key === "more:claude");
+  assert.ok(more);
+  for (const trigger of [menuItem, more]) {
+    assert.equal(trigger.props?.showChevron, false);
+    assert.equal(
+      nodes(trigger).filter(
+        (node) =>
+          node.type === "Icon" &&
+          (node.props?.svg ?? node.props?.name) === (arrow?.svg ?? arrow?.name),
+      ).length,
+      1,
+    );
+  }
   const submenu = menuItem.props?.submenu as import("../src/shared/kit.ts").VNode;
   assert.ok(submenu, "expected cascading submenu VNode");
   const subText = text(submenu);
