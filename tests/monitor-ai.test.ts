@@ -613,3 +613,21 @@ test("shows the Claude sign-in messages in the panel language", async () => {
   assert.match(text(renderPanel("en")), /Token expired\. Use Claude Code to renew it\./);
   assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
 });
+
+test("shows the weekly window in each large widget ring", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "ok",
+      windows: [
+        { span: 5 * HOUR, used: 65 },
+        { span: 7 * 24 * HOUR, used: 42 },
+      ],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(widgetView("en").large), /42%\nClaude\n7d/);
+});

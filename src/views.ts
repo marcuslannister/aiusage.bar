@@ -2650,9 +2650,13 @@ function widget(lang: Lang, family: Family): VNode {
     );
   }
 
-  // Large: each service's most urgent window as a ring, blocking window's 100%→0%
-  // trend chart in the middle, and remaining windows / balance relays below.
-  const peaks = shownWithWindows.slice(0, 4).map((item) => urgentPairs([item])[0]!);
+  // Large: each service's weekly window as a ring (else its most urgent one), blocking window's
+  // 100%→0% trend chart in the middle, and remaining windows / balance relays below.
+  const peaks = shownWithWindows.slice(0, 4).map((item) => {
+    const ranked = urgentPairs([item]);
+    // A named window is for one model only, so it is not the service's weekly window.
+    return ranked.find((p) => p.window.span === 7 * DAY && !p.window.name) ?? ranked[0]!;
+  });
   const trendLine = widgetTrend(first, lang, win ? 50 : 56);
   const restLimit = trendLine ? (win ? 2 : 3) : 4;
   const rest = pairs
