@@ -608,14 +608,16 @@ test("keeps the Claude status line timestamp across refreshes", async () => {
         kind: "builtin",
         name: "Claude",
         status: "ok",
-        updatedAt,
+        reportedAt: updatedAt,
         windows: [{ span: 5 * HOUR, used: 20 }],
       },
       ...missing(["codex", "gemini", "grok"]),
     ];
     await state.refresh();
     await state.refresh();
-    assert.equal(state.items[0]?.updatedAt, updatedAt);
+    assert.equal(trayView("en").error, "");
+    assert.equal(trayView("en").title, "20%");
+    assert.equal(state.items[0]?.reportedAt, updatedAt);
     incoming = missing(["claude", "codex", "gemini", "grok"]);
     await state.refresh();
     assert.match(text(renderPanel("en")), /Check the Claude Code status line file/);

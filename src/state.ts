@@ -320,7 +320,7 @@ export function maxUsed(): number {
 }
 
 function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): ProviderUsage {
-  if (next.status === "ok") return { ...next, updatedAt: next.updatedAt ?? Date.now() };
+  if (next.status === "ok") return { ...next, updatedAt: Date.now() };
   const hadData = Boolean(previous?.windows.length || previous?.extras?.length);
   if (next.status === "error" && previous && hadData) {
     return {
@@ -329,6 +329,7 @@ function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): P
       extras: previous.extras,
       plan: previous.plan,
       updatedAt: previous.updatedAt,
+      reportedAt: previous.reportedAt,
     };
   }
   return next;
@@ -348,8 +349,8 @@ export async function refresh(): Promise<void> {
     await recordHistory(
       next.filter(
         (item) =>
-          !item.updatedAt ||
-          item.updatedAt !== items.find((prev) => prev.id === item.id)?.updatedAt,
+          !item.reportedAt ||
+          item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt,
       ),
     );
     if (gen !== refreshGen) return;

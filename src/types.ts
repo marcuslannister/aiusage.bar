@@ -50,6 +50,7 @@ export interface ProviderUsage {
   error?: string;
   hint?: string;
   updatedAt?: number;
+  reportedAt?: number; // When the source reported usage, not when the dashboard read it.
 }
 
 export interface RelayConfig {

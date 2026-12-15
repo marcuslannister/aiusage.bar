@@ -301,7 +301,7 @@ async function readClaudeStatusLine(): Promise<ProviderUsage> {
     name: NAMES.claude,
     url: USAGE_URLS.claude,
     status: windows.length ? "ok" : "missing",
-    updatedAt: windows.length ? updatedAt : undefined,
+    reportedAt: windows.length ? updatedAt : undefined,
     windows,
   };
 }

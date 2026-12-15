@@ -33,7 +33,7 @@ test("Claude status line reads only the snapshot, even when it is missing or exp
   try {
     const load = () => loadProvider("claude", { claudeStatusLine: true });
     const usage = await load();
-    assert.equal(usage.updatedAt, data.updated_at * 1000);
+    assert.equal(usage.reportedAt, data.updated_at * 1000);
     assert.deepEqual(
       usage.windows.map((w) => w.used),
       [0, 42],

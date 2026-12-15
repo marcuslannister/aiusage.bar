@@ -1482,7 +1482,7 @@ async function readClaudeStatusLine() {
 		name: NAMES.claude,
 		url: USAGE_URLS.claude,
 		status: windows.length ? "ok" : "missing",
-		updatedAt: windows.length ? updatedAt : void 0,
+		reportedAt: windows.length ? updatedAt : void 0,
 		windows
 	};
 }
@@ -2143,7 +2143,7 @@ function currentItems() {
 function mergeUsage(next, previous) {
 	if (next.status === "ok") return {
 		...next,
-		updatedAt: next.updatedAt ?? Date.now()
+		updatedAt: Date.now()
 	};
 	const hadData = Boolean(previous?.windows.length || previous?.extras?.length);
 	if (next.status === "error" && previous && hadData) return {
@@ -2151,7 +2151,8 @@ function mergeUsage(next, previous) {
 		windows: previous.windows,
 		extras: previous.extras,
 		plan: previous.plan,
-		updatedAt: previous.updatedAt
+		updatedAt: previous.updatedAt,
+		reportedAt: previous.reportedAt
 	};
 	return next;
 }
@@ -2165,7 +2166,7 @@ async function refresh() {
 		const tokens = readRelayTokens();
 		const next = await loadAll(builtinOptions, relaySnapshot, tokens);
 		if (gen !== refreshGen) return;
-		await recordHistory(next.filter((item) => !item.updatedAt || item.updatedAt !== items.find((prev) => prev.id === item.id)?.updatedAt));
+		await recordHistory(next.filter((item) => !item.reportedAt || item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt));
 		if (gen !== refreshGen) return;
 		alertWindows(next);
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
@@ -2791,7 +2792,7 @@ function extraValue(extra) {
 	return isRemainingMode() ? extra.remainingValue ?? extra.value : extra.value;
 }
 function subLabelOf(item, lang) {
-	if (item.id === "claude" && builtinOptions.claudeStatusLine && item.updatedAt) return when(item.updatedAt, lang);
+	if (item.reportedAt) return when(item.reportedAt, lang);
 	const typeTag = item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : void 0;
 	return item.plan ?? (typeTag && typeTag.toLowerCase() !== item.name.toLowerCase() ? typeTag : void 0);
 }

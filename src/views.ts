@@ -438,9 +438,7 @@ function extraValue(extra: ExtraMetric): string {
 }
 
 function subLabelOf(item: ProviderUsage, lang: Lang): string | undefined {
-  if (item.id === "claude" && builtinOptions.claudeStatusLine && item.updatedAt) {
-    return when(item.updatedAt, lang);
-  }
+  if (item.reportedAt) return when(item.reportedAt, lang);
   const typeTag =
     item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : undefined;
   return (
