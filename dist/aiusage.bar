@@ -1435,8 +1435,7 @@ async function readClaudeRaw(credPath) {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
 				if (!item || !item.trim()) continue;
 				if (!fileText) return { raw: item };
-				const cred = parseClaude(item);
-				if (cred && isLive(cred)) return {
+				if (isLive(parseClaude(item))) return {
 					raw: item,
 					accessOnly: true
 				};
@@ -1447,7 +1446,7 @@ async function readClaudeRaw(credPath) {
 	throw new Error("未配置凭据");
 }
 function isLive(cred) {
-	return !cred?.expiresAt || cred.expiresAt >= Date.now() + 6e4;
+	return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 6e4);
 }
 async function refreshClaude(cred) {
 	if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");

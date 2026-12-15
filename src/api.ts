@@ -260,8 +260,7 @@ async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnl
           if (!fileText) return { raw: item };
           // An expired file gives way only to a live token, without its refresh token:
           // renewing Claude Code's own refresh token from here could sign it out.
-          const cred = parseClaude(item);
-          if (cred && isLive(cred)) return { raw: item, accessOnly: true };
+          if (isLive(parseClaude(item))) return { raw: item, accessOnly: true };
         } catch {
           // Try next account candidate.
         }
@@ -274,9 +273,10 @@ async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnl
   throw new Error("未配置凭据");
 }
 
-// A token without an expiry time counts as live. Same one-minute margin as the renewal.
+// A token without an expiry time counts as live; a record without a token does not.
+// Same one-minute margin as the renewal.
 function isLive(cred: Credentials | undefined): boolean {
-  return !cred?.expiresAt || cred.expiresAt >= Date.now() + 60_000;
+  return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 60_000);
 }
 
 async function refreshClaude(cred: Credentials): Promise<Credentials> {

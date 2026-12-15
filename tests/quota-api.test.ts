@@ -174,6 +174,16 @@ test("never renews with the Keychain refresh token that replaced an expired file
   assert.deepEqual(log.requests, ["Bearer keychain-401"]);
 });
 
+test("reads the Keychain when the Claude credentials file holds empty tokens", async () => {
+  const empty = JSON.stringify({
+    claudeAiOauth: { accessToken: "", refreshToken: "", expiresAt: 0 },
+  });
+  const log = claudeHost(empty, () => oauth("keychain-empty-file", Date.now() + 3_600_000));
+  const usage = await loadProvider("claude");
+  assert.equal(usage.status, "ok");
+  assert.deepEqual(log.requests, ["Bearer keychain-empty-file"]);
+});
+
 test("keeps a user-selected Claude credentials file ahead of the Keychain", async () => {
   const log = claudeHost(oauth("custom", 1), () => oauth("other", Date.now() + 3_600_000));
   const usage = await loadProvider("claude", { claudeCredentials: "~/work/claude.json" });
