@@ -197,6 +197,7 @@ export function syncInputs(inputs: Record<string, unknown>): void {
   const codexAuth = typeof inputs.codexAuth === "string" ? inputs.codexAuth.trim() : "";
   builtinOptions = {
     claudeCredentials: claudeCredentials || undefined,
+    claudeStatusLine: inputs.claudeStatusLine === true,
     codexAuth: codexAuth || undefined,
   };
 }
@@ -319,7 +320,7 @@ export function maxUsed(): number {
 }
 
 function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): ProviderUsage {
-  if (next.status === "ok") return { ...next, updatedAt: Date.now() };
+  if (next.status === "ok") return { ...next, updatedAt: next.updatedAt ?? Date.now() };
   const hadData = Boolean(previous?.windows.length || previous?.extras?.length);
   if (next.status === "error" && previous && hadData) {
     return {
@@ -343,7 +344,14 @@ export async function refresh(): Promise<void> {
     const tokens = readRelayTokens();
     const next = await loadAll(builtinOptions, relaySnapshot, tokens);
     if (gen !== refreshGen) return;
-    await recordHistory(next);
+    // Reading an unchanged status line file is not a new usage sample.
+    await recordHistory(
+      next.filter(
+        (item) =>
+          !item.updatedAt ||
+          item.updatedAt !== items.find((prev) => prev.id === item.id)?.updatedAt,
+      ),
+    );
     if (gen !== refreshGen) return;
     alertWindows(next);
     const activeIds = new Set<ProviderId>([

@@ -63,6 +63,7 @@ import {
   formError,
   formPhase,
   isTrendable,
+  builtinOptions,
   items,
   loading,
   openAddRelay,
@@ -120,6 +121,9 @@ function shortcutHint(key: string): string {
 }
 
 function hint(id: BuiltinProviderId, lang: Lang): string {
+  if (id === "claude" && builtinOptions.claudeStatusLine) {
+    return t(lang, "请检查 Claude Code 状态栏用量文件", "Check the Claude Code status line file");
+  }
   switch (id) {
     case "claude":
       if (isDarwin()) {
@@ -157,6 +161,8 @@ function hint(id: BuiltinProviderId, lang: Lang): string {
 }
 
 function hintTooltip(id: BuiltinProviderId, lang: Lang): string {
+  if (id === "claude" && builtinOptions.claudeStatusLine)
+    return "~/.cache/claude-code/rate-limits.json";
   if (isWindows()) {
     if (id === "claude") {
       return t(
@@ -431,7 +437,10 @@ function extraValue(extra: ExtraMetric): string {
   return isRemainingMode() ? (extra.remainingValue ?? extra.value) : extra.value;
 }
 
-function subLabelOf(item: ProviderUsage): string | undefined {
+function subLabelOf(item: ProviderUsage, lang: Lang): string | undefined {
+  if (item.id === "claude" && builtinOptions.claudeStatusLine && item.updatedAt) {
+    return when(item.updatedAt, lang);
+  }
   const typeTag =
     item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : undefined;
   return (
@@ -1080,7 +1089,7 @@ function detailTrendSection(item: ProviderUsage, selectedKey: string, lang: Lang
 
 function detailHeader(item: ProviderUsage, lang: Lang, showBack: boolean): VNode {
   const url = urlOf(item);
-  const subLabel = subLabelOf(item);
+  const subLabel = subLabelOf(item, lang);
   // Keep the secondary header clean on healthy states; only surface a subtitle
   // when there is an error so forecast text isn't repeated verbatim.
   const headerStatus: Status | null =
@@ -1264,7 +1273,7 @@ function providerContextMenu(
 }
 
 function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
-  const subLabel = subLabelOf(item);
+  const subLabel = subLabelOf(item, lang);
   const trailing =
     item.status === "error"
       ? T(

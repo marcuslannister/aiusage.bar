@@ -9,6 +9,7 @@
     <network origin="https://cli-chat-proxy.grok.com" />
     <network origin="https://openrouter.ai" />
     <file path="{{ inputs.claudeCredentials }}" />
+    <file path="~/.cache/claude-code/rate-limits.json" />
     <file path="{{ inputs.codexAuth }}" />
     <file path="~/.gemini/oauth_creds.json" />
     <file path="~/.grok/auth.json" />
@@ -21,6 +22,9 @@
       <option value="auto" label="Follow Metrix.Bar"><locale lang="zh-Hans" label="跟随 Metrix.Bar" /></option>
       <option value="en" label="English" />
       <option value="zh" label="简体中文" />
+    </input>
+    <input name="claudeStatusLine" type="bool" label="Use only Claude Code status line data" default="false" help="Read ~/.cache/claude-code/rate-limits.json instead of Claude credentials. Requires a status line script that writes this file.">
+      <locale lang="zh-Hans" label="仅读取 Claude Code 状态栏用量" help="读取 ~/.cache/claude-code/rate-limits.json，不读取 Claude 凭据。需要先配置状态栏脚本来写入此文件。" />
     </input>
     <input name="claudeCredentials" type="file" label="Claude Credentials File" default="~/.claude/.credentials.json" help="OAuth credentials from Claude Code. On macOS, Metrix.Bar can also read Claude Code's Keychain item automatically.">
       <locale lang="zh-Hans" label="Claude 凭据文件" help="Claude Code 的 OAuth 凭据文件。在 macOS 上，Metrix.Bar 也会自动读取 Claude Code 的钥匙串项目。" />
@@ -56,7 +60,7 @@
 Monitor subscription quotas for Claude Code, Codex, Gemini, and Grok alongside custom AI relay balances and quotas in one compact panel, menu bar item, screen notch, and desktop widget.
 
 Built-in providers:
-- Claude: reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
+- Claude: optionally reads only local status line usage. Otherwise, it reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
 - Codex: reads ~/.codex/auth.json (configurable); refreshes expired tokens automatically and tracks primary, weekly, code review, additional limits, and credits.
 - Gemini: reads ~/.gemini/oauth_creds.json after signing in with gemini.
 - Grok: reads ~/.grok/auth.json after signing in with grok.
@@ -72,7 +76,7 @@ Details, trends & custom relays:
 在一个紧凑的面板、菜单栏、刘海屏与桌面小组件中统一查看 Claude Code、Codex、Gemini、Grok 的订阅配额，以及自定义 AI 中转站的额度与余额。
 
 内置服务：
-- Claude：在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
+- Claude：可选择仅读取本地状态栏用量。默认在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
 - Codex：读取 ~/.codex/auth.json（可自定义路径），过期自动刷新，支持主限额、周限额、代码审查、附加限额与积分余额。
 - Gemini：读取 ~/.gemini/oauth_creds.json，需先运行 gemini 登录。
 - Grok：读取 ~/.grok/auth.json，需先运行 grok 登录。
@@ -1456,7 +1460,34 @@ async function refreshClaude(cred) {
 		plan: cred.plan
 	};
 }
+async function readClaudeStatusLine() {
+	const data = await readJSONFile("~/.cache/claude-code/rate-limits.json").catch(() => void 0);
+	const now = Date.now();
+	const updatedAt = asTime(data?.updated_at);
+	const windows = [];
+	if (data && updatedAt && updatedAt <= now) for (const [key, span] of [["five_hour", 5 * HOUR], ["seven_day", 7 * DAY]]) {
+		const box = data[key];
+		const used = asNumber(box?.used_percentage);
+		const resetsAt = asTime(box?.resets_at);
+		if (used !== void 0 && used >= 0 && used <= 100 && resetsAt && resetsAt > now) windows.push({
+			key,
+			span,
+			used,
+			resetsAt
+		});
+	}
+	return {
+		id: "claude",
+		kind: "builtin",
+		name: NAMES.claude,
+		url: USAGE_URLS.claude,
+		status: windows.length ? "ok" : "missing",
+		updatedAt: windows.length ? updatedAt : void 0,
+		windows
+	};
+}
 async function fetchClaude(options = {}) {
+	if (options.claudeStatusLine) return readClaudeStatusLine();
 	const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
 	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
 	if (!cred) throw new Error("凭据格式无效");
@@ -2012,6 +2043,7 @@ function syncInputs(inputs) {
 	const codexAuth = typeof inputs.codexAuth === "string" ? inputs.codexAuth.trim() : "";
 	builtinOptions = {
 		claudeCredentials: claudeCredentials || void 0,
+		claudeStatusLine: inputs.claudeStatusLine === true,
 		codexAuth: codexAuth || void 0
 	};
 }
@@ -2111,7 +2143,7 @@ function currentItems() {
 function mergeUsage(next, previous) {
 	if (next.status === "ok") return {
 		...next,
-		updatedAt: Date.now()
+		updatedAt: next.updatedAt ?? Date.now()
 	};
 	const hadData = Boolean(previous?.windows.length || previous?.extras?.length);
 	if (next.status === "error" && previous && hadData) return {
@@ -2133,7 +2165,7 @@ async function refresh() {
 		const tokens = readRelayTokens();
 		const next = await loadAll(builtinOptions, relaySnapshot, tokens);
 		if (gen !== refreshGen) return;
-		await recordHistory(next);
+		await recordHistory(next.filter((item) => !item.updatedAt || item.updatedAt !== items.find((prev) => prev.id === item.id)?.updatedAt));
 		if (gen !== refreshGen) return;
 		alertWindows(next);
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
@@ -2565,6 +2597,7 @@ function shortcutHint(key) {
 	return isDarwin() ? `⌘${key}` : `Ctrl+${key}`;
 }
 function hint(id, lang) {
+	if (id === "claude" && builtinOptions.claudeStatusLine) return t(lang, "请检查 Claude Code 状态栏用量文件", "Check the Claude Code status line file");
 	switch (id) {
 		case "claude":
 			if (isDarwin()) return t(lang, "运行 claude 登录（钥匙串）或在设置配置", "Run claude (reads Keychain) or set in settings");
@@ -2576,6 +2609,7 @@ function hint(id, lang) {
 	}
 }
 function hintTooltip(id, lang) {
+	if (id === "claude" && builtinOptions.claudeStatusLine) return "~/.cache/claude-code/rate-limits.json";
 	if (isWindows()) {
 		if (id === "claude") return t(lang, "运行 claude 登录，或在设置中选择 %USERPROFILE%\\.claude\\.credentials.json", "Sign in with claude or select %USERPROFILE%\\.claude\\.credentials.json in settings");
 		if (id === "codex") return t(lang, "运行 codex login 生成 %USERPROFILE%\\.codex\\auth.json 后刷新", "Run codex login to create %USERPROFILE%\\.codex\\auth.json, then refresh");
@@ -2756,7 +2790,8 @@ function extraLabel(extra, lang) {
 function extraValue(extra) {
 	return isRemainingMode() ? extra.remainingValue ?? extra.value : extra.value;
 }
-function subLabelOf(item) {
+function subLabelOf(item, lang) {
+	if (item.id === "claude" && builtinOptions.claudeStatusLine && item.updatedAt) return when(item.updatedAt, lang);
 	const typeTag = item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : void 0;
 	return item.plan ?? (typeTag && typeTag.toLowerCase() !== item.name.toLowerCase() ? typeTag : void 0);
 }
@@ -3132,7 +3167,7 @@ function detailTrendSection(item, selectedKey, lang) {
 }
 function detailHeader(item, lang, showBack) {
 	const url = urlOf(item);
-	const subLabel = subLabelOf(item);
+	const subLabel = subLabelOf(item, lang);
 	const headerStatus = item.status === "error" ? {
 		text: item.updatedAt ? t(lang, `刷新失败 · ${when(item.updatedAt, lang)}`, `Refresh failed · ${when(item.updatedAt, lang)}`) : item.error ?? t(lang, "获取失败", "Fetch failed"),
 		tone: "warning"
@@ -3218,7 +3253,7 @@ function providerContextMenu(item, lang) {
 	return menu.length ? menu : void 0;
 }
 function providerHeaderContent(item, lang) {
-	const subLabel = subLabelOf(item);
+	const subLabel = subLabelOf(item, lang);
 	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}` : item.error ?? t(lang, "获取失败", "Fetch failed"), {
 		tw: "min-w-0 text-right text-[11px] text-warning truncate",
 		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : item.error

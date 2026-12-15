@@ -23,6 +23,7 @@ export type {
 
 export interface BuiltinOptions {
   claudeCredentials?: string;
+  claudeStatusLine?: boolean;
   codexAuth?: string;
 }
 
@@ -276,7 +277,37 @@ async function refreshClaude(cred: Credentials): Promise<Credentials> {
   };
 }
 
+async function readClaudeStatusLine(): Promise<ProviderUsage> {
+  const data = await readJSONFile("~/.cache/claude-code/rate-limits.json").catch(() => undefined);
+  const now = Date.now();
+  const updatedAt = asTime(data?.updated_at);
+  const windows: Window[] = [];
+  if (data && updatedAt && updatedAt <= now) {
+    for (const [key, span] of [
+      ["five_hour", 5 * HOUR],
+      ["seven_day", 7 * DAY],
+    ] as const) {
+      const box = data[key] as Record<string, unknown> | undefined;
+      const used = asNumber(box?.used_percentage);
+      const resetsAt = asTime(box?.resets_at);
+      if (used !== undefined && used >= 0 && used <= 100 && resetsAt && resetsAt > now) {
+        windows.push({ key, span, used, resetsAt });
+      }
+    }
+  }
+  return {
+    id: "claude",
+    kind: "builtin",
+    name: NAMES.claude,
+    url: USAGE_URLS.claude,
+    status: windows.length ? "ok" : "missing",
+    updatedAt: windows.length ? updatedAt : undefined,
+    windows,
+  };
+}
+
 async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage> {
+  if (options.claudeStatusLine) return readClaudeStatusLine();
   const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
   if (!cred) throw new Error("凭据格式无效");

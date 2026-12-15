@@ -596,3 +596,31 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   state.resetRelayStateForTest([]);
   vi.restoreAllMocks();
 });
+
+test("keeps the Claude status line timestamp across refreshes", async () => {
+  const updatedAt = Date.now() - HOUR;
+  state.syncInputs({ claudeStatusLine: true });
+  try {
+    assert.equal(state.builtinOptions.claudeStatusLine, true);
+    incoming = [
+      {
+        id: "claude",
+        kind: "builtin",
+        name: "Claude",
+        status: "ok",
+        updatedAt,
+        windows: [{ span: 5 * HOUR, used: 20 }],
+      },
+      ...missing(["codex", "gemini", "grok"]),
+    ];
+    await state.refresh();
+    await state.refresh();
+    assert.equal(state.items[0]?.updatedAt, updatedAt);
+    incoming = missing(["claude", "codex", "gemini", "grok"]);
+    await state.refresh();
+    assert.match(text(renderPanel("en")), /Check the Claude Code status line file/);
+    assert.match(text(renderPanel("zh")), /请检查 Claude Code 状态栏用量文件/);
+  } finally {
+    state.syncInputs({});
+  }
+});

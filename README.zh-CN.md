@@ -20,6 +20,7 @@
 1. 需要 **Metrix.Bar 0.4.0+**。下载 [aiusage.bar](dist/aiusage.bar?raw=1) 并导入 [Metrix.Bar](https://metrix.bar/)。
 2. 直接复用本机已登录的 AI 工具，无需重复配置：
    - **Claude Code**：在 macOS 上自动读取 Claude Code 的系统钥匙串登录项，或读取 `~/.claude/.credentials.json`（路径可在设置中修改）；也可在设置中手动粘贴访问令牌或凭据 JSON，含刷新令牌时会自动续期。
+     - 如需避免 Claude 钥匙串弹窗，请启用「仅读取 Claude Code 状态栏用量」。需要先配置状态栏脚本，将 `rate_limits.five_hour` 和 `rate_limits.seven_day` 分别写入 `~/.cache/claude-code/rate-limits.json` 的顶层字段 `five_hour` 和 `seven_day`，并用 Unix 时间戳（秒）记录 `updated_at`。面板显示文件中的更新时间。用量仅在脚本写入新数据时更新，已重置的窗口会隐藏。此模式不会回退到 Claude 凭据或调用 Claude 接口。
    - **Codex**：运行 `codex login` 完成登录，自动读取 `~/.codex/auth.json` 并在过期时自动刷新。
    - **Gemini**：运行一次 `gemini` 完成 Google 登录，自动读取 `~/.gemini/oauth_creds.json`。
    - **Grok**：运行一次 `grok` 完成登录，自动读取 `~/.grok/auth.json`。

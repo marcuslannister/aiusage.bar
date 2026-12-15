@@ -5,6 +5,58 @@ import { host, requestURL } from "./helpers.ts";
 
 host();
 
+test("Claude status line reads only the snapshot, even when it is missing or expired", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const data = {
+    updated_at: now - 120,
+    five_hour: { used_percentage: 0, resets_at: now + 60 },
+    seven_day: { used_percentage: 42, resets_at: now + 3600 },
+  };
+  const reads: string[] = [];
+  let content = JSON.stringify(data);
+  let forbidden = 0;
+  const deny = () => {
+    forbidden++;
+    throw new Error("Unexpected credential or network access");
+  };
+  const originalFetch = globalThis.fetch;
+  Object.assign($metrix, {
+    readFile: async (path: string) => {
+      reads.push(path);
+      if (!content) throw new Error("ENOENT");
+      return content;
+    },
+    secret: deny,
+    readCredential: deny,
+  });
+  globalThis.fetch = deny;
+  try {
+    const load = () => loadProvider("claude", { claudeStatusLine: true });
+    const usage = await load();
+    assert.equal(usage.updatedAt, data.updated_at * 1000);
+    assert.deepEqual(
+      usage.windows.map((w) => w.used),
+      [0, 42],
+    );
+    assert.equal(usage.windows[1]?.resetsAt, data.seven_day.resets_at * 1000);
+    data.five_hour.resets_at = now - 1;
+    content = JSON.stringify(data);
+    assert.deepEqual(
+      (await load()).windows.map((w) => w.key),
+      ["seven_day"],
+    );
+    data.seven_day.resets_at = now - 1;
+    for (content of [JSON.stringify(data), "{", ""]) {
+      assert.equal((await load()).windows.length, 0);
+    }
+    assert.deepEqual(reads, Array(5).fill("~/.cache/claude-code/rate-limits.json"));
+    assert.equal(forbidden, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    host();
+  }
+});
+
 test("keeps Gemini quota windows beyond the seventh", async () => {
   Object.assign($metrix, {
     readFile: undefined,
