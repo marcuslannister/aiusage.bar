@@ -99,6 +99,13 @@ function langOf(env) {
 function t(lang, zh, en) {
 	return lang === "zh" ? zh : en;
 }
+var SIGN_IN_AGAIN = "登录已过期，请运行 claude 重新登录";
+var TOKEN_EXPIRED = "令牌已过期，使用一次 Claude Code 即可续期";
+function errorLabel(error, lang) {
+	if (error === "登录已过期，请运行 claude 重新登录") return t(lang, error, "Sign-in expired. Run claude, then /login.");
+	if (error === "令牌已过期，使用一次 Claude Code 即可续期") return t(lang, error, "Token expired. Use Claude Code to renew it.");
+	return error;
+}
 // src/shared/icons.ts
 var ICON_NAMES = {
 	refresh: "ri:refresh-line",
@@ -1401,6 +1408,7 @@ function parseClaude(raw) {
 			access,
 			refresh: readText(inner.refreshToken) ?? readText(inner.refresh_token),
 			expiresAt: asTime(inner.expiresAt ?? inner.expires_at ?? inner.expiry_date),
+			refreshExpiresAt: asTime(inner.refreshTokenExpiresAt),
 			plan: subType ? CLAUDE_PLANS[subType] : void 0
 		};
 	} catch {
@@ -1421,6 +1429,7 @@ async function readClaudeRaw(credPath) {
 		const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
 		if (!isDefault || isLive(cred)) return { raw: fileText };
 	}
+	let message;
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
 		if (typeof $metrix.caniuse === "function") try {
@@ -1434,22 +1443,27 @@ async function readClaudeRaw(credPath) {
 			for (const account of new Set(candidates)) try {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
 				if (!item || !item.trim()) continue;
-				if (!fileText) return { raw: item };
-				if (isLive(parseClaude(item))) return {
+				const cred = parseClaude(item);
+				if (isLive(cred)) return {
 					raw: item,
 					accessOnly: true
 				};
+				const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
+				message ??= renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN;
 			} catch {}
 		}
 	}
-	if (fileText) return { raw: fileText };
-	throw new Error("未配置凭据");
+	if (fileText) return {
+		raw: fileText,
+		message
+	};
+	throw new Error(message ?? "未配置凭据");
 }
 function isLive(cred) {
 	return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 6e4);
 }
 async function refreshClaude(cred) {
-	if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+	if (!cred.refresh) throw new Error(SIGN_IN_AGAIN);
 	const data = await requestJSON("https://platform.claude.com/v1/oauth/token", {
 		method: "POST",
 		headers: {
@@ -1472,15 +1486,17 @@ async function refreshClaude(cred) {
 	};
 }
 async function fetchClaude(options = {}) {
-	const { raw, accessOnly } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+	const { raw, accessOnly, message } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
 	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
-	if (!cred) throw new Error("凭据格式无效");
+	if (!cred) throw new Error(message ?? "凭据格式无效");
 	if (accessOnly) cred = {
 		...cred,
 		refresh: void 0
 	};
 	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
-		cred = await refreshClaude(cred);
+		cred = await refreshClaude(cred).catch((error) => {
+			throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+		});
 		claudeCache = {
 			source: raw,
 			value: cred
@@ -1496,7 +1512,7 @@ async function fetchClaude(options = {}) {
 		data = await load(cred.access);
 	} catch (error) {
 		if (!/HTTP 401/.test(errorText(error))) throw error;
-		if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+		if (!cred.refresh) throw new Error(message ?? "登录已过期，请运行 claude 重新登录");
 		try {
 			cred = await refreshClaude(cred);
 			claudeCache = {
@@ -3158,7 +3174,7 @@ function detailHeader(item, lang, showBack) {
 	const url = urlOf(item);
 	const subLabel = subLabelOf(item);
 	const headerStatus = item.status === "error" ? {
-		text: item.updatedAt ? t(lang, `刷新失败 · ${when(item.updatedAt, lang)}`, `Refresh failed · ${when(item.updatedAt, lang)}`) : item.error ?? t(lang, "获取失败", "Fetch failed"),
+		text: item.updatedAt ? t(lang, `刷新失败 · ${when(item.updatedAt, lang)}`, `Refresh failed · ${when(item.updatedAt, lang)}`) : errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"),
 		tone: "warning"
 	} : null;
 	const actions = [
@@ -3193,7 +3209,7 @@ function detailBody(item, selectedKey, lang) {
 	const extras = item.windows.length > 0 ? item.extras ?? [] : (item.extras ?? []).slice(4);
 	const hasOverview = Boolean(overview.node);
 	const hasBreakdown = remainingWindows.length > 0 || extras.length > 0;
-	return h("Column", { tw: "pb-2 min-w-0" }, item.status === "error" ? h("Row", { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" }, Icon("alert", 14, "warning"), T(item.error ?? t(lang, "获取失败", "Fetch failed"), {
+	return h("Column", { tw: "pb-2 min-w-0" }, item.status === "error" ? h("Row", { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" }, Icon("alert", 14, "warning"), T(errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
 		tw: "flex-1 min-w-0 text-[11px] text-warning leading-snug",
 		wrap: true
 	})) : null, overview.node, hasOverview && trendableCount > 0 ? divider() : null, detailTrendSection(item, selectedKey, lang), hasBreakdown && (hasOverview || trendableCount > 0) ? divider() : null, hasBreakdown ? h("Column", { tw: "pt-3 pb-1 min-w-0" }, T(remainingWindows.length ? t(lang, "其余限额与明细", "Other limits & breakdown") : t(lang, "账户明细", "Account breakdown"), { tw: "px-4 pb-1 text-[11px] font-medium text-textMuted" }), ...remainingWindows.map((window) => windowRow(item, window, lang)), ...extras.map((extra) => extraRow(item, extra, lang))) : null);
@@ -3243,9 +3259,9 @@ function providerContextMenu(item, lang) {
 }
 function providerHeaderContent(item, lang) {
 	const subLabel = subLabelOf(item);
-	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}` : item.error ?? t(lang, "获取失败", "Fetch failed"), {
+	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${errorLabel(item.error, lang) ?? ""}` : errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
 		tw: "min-w-0 text-right text-[11px] text-warning truncate",
-		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : item.error
+		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : errorLabel(item.error, lang)
 	}) : item.status === "loading" && !hasMetrics(item) ? T(t(lang, "读取中…", "Reading…"), { tw: "shrink-0 text-right text-[11px] text-textMuted" }) : null;
 	return h("Row", {
 		tw: "items-center gap-2 min-w-0",
@@ -3312,7 +3328,7 @@ function providerBlock(item, index, lang) {
 }
 function connectGuideRow(item, lang) {
 	const builtinId = item.id;
-	const message = item.status === "loading" ? t(lang, "读取中…", "Reading…") : item.status === "error" ? item.error ?? t(lang, "获取失败", "Fetch failed") : hint(builtinId, lang);
+	const message = item.status === "loading" ? t(lang, "读取中…", "Reading…") : item.status === "error" ? errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed") : hint(builtinId, lang);
 	return h("Row", {
 		key: item.id,
 		tw: "items-center gap-3 px-4 py-1.5 min-w-0",
@@ -3720,7 +3736,7 @@ function notchView(lang) {
 				padding: [14, 12],
 				fillWidth: true,
 				center: true
-			}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : anyError ? anyError.error ?? t(lang, "配额未更新", "Usage not updated") : t(lang, "尚未连接任何服务", "No services connected"), {
+			}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : anyError ? errorLabel(anyError.error, lang) ?? t(lang, "配额未更新", "Usage not updated") : t(lang, "尚未连接任何服务", "No services connected"), {
 				fontSize: 12,
 				textColor: anyError ? "warning" : "textMuted",
 				textAlign: "center"

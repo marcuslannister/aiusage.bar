@@ -184,6 +184,55 @@ test("reads the Keychain when the Claude credentials file holds empty tokens", a
   assert.deepEqual(log.requests, ["Bearer keychain-empty-file"]);
 });
 
+const USE_CLAUDE_CODE = "令牌已过期，使用一次 Claude Code 即可续期";
+
+// Claude Code's own record with an expired access token.
+const expired = (refreshToken: string, refreshTokenExpiresAt = Date.now() + 36_000_000) =>
+  JSON.stringify({
+    claudeAiOauth: { accessToken: "kc", refreshToken, expiresAt: 1, refreshTokenExpiresAt },
+  });
+
+for (const [name, keychain, message] of [
+  ["can still renew", expired("kc-refresh"), USE_CLAUDE_CODE],
+  ["has an expired renewal token", expired("kc-refresh", 1), SIGN_IN_AGAIN],
+  ["has no renewal token", expired(""), SIGN_IN_AGAIN],
+] as const) {
+  test(`reports what to do when an old file is refused and Claude Code ${name}`, async () => {
+    const log = claudeHost(oauth(`stale ${name}`, 1), () => keychain);
+    log.renewalStatus = 400;
+    const usage = await loadProvider("claude");
+    assert.equal(usage.error, message);
+    assert.deepEqual(log.requests, [`renew stale ${name}-refresh`]);
+  });
+
+  test(`never renews the Keychain token without a file when Claude Code ${name}`, async () => {
+    const log = claudeHost("", () => keychain);
+    Object.assign($metrix, {
+      readFile: async () => {
+        throw new Error("ENOENT");
+      },
+    });
+    const usage = await loadProvider("claude");
+    assert.equal(usage.error, message);
+    assert.deepEqual(log.requests, []);
+  });
+}
+
+test("reports what to do when the credentials file is empty and the Keychain token expired", async () => {
+  const empty = JSON.stringify({ claudeAiOauth: { accessToken: "", expiresAt: 0 } });
+  const log = claudeHost(empty, () => expired("kc-refresh"));
+  const usage = await loadProvider("claude");
+  assert.equal(usage.error, USE_CLAUDE_CODE);
+  assert.deepEqual(log.requests, []);
+});
+
+test("keeps the real error when the old file renewal hits an outage", async () => {
+  const log = claudeHost(oauth("stale-outage", 1), () => expired("kc-refresh"));
+  log.renewalStatus = 500;
+  const usage = await loadProvider("claude");
+  assert.equal(usage.error, "HTTP 500");
+});
+
 test("keeps a user-selected Claude credentials file ahead of the Keychain", async () => {
   const log = claudeHost(oauth("custom", 1), () => oauth("other", Date.now() + 3_600_000));
   const usage = await loadProvider("claude", { claudeCredentials: "~/work/claude.json" });

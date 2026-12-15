@@ -1,4 +1,5 @@
 import { errorText, fetchWithTimeout } from "./shared/kit.ts";
+import { SIGN_IN_AGAIN, TOKEN_EXPIRED } from "./shared/lang.ts";
 import { loadRelay } from "./relay.ts";
 import {
   DAY,
@@ -30,6 +31,7 @@ type Credentials = {
   access: string;
   refresh?: string;
   expiresAt?: number;
+  refreshExpiresAt?: number;
   plan?: string;
 };
 
@@ -199,6 +201,7 @@ function parseClaude(raw: string): Credentials | undefined {
       access,
       refresh: readText(inner.refreshToken) ?? readText(inner.refresh_token),
       expiresAt: asTime(inner.expiresAt ?? inner.expires_at ?? inner.expiry_date),
+      refreshExpiresAt: asTime(inner.refreshTokenExpiresAt),
       plan: subType ? CLAUDE_PLANS[subType] : undefined,
     };
   } catch {
@@ -207,7 +210,10 @@ function parseClaude(raw: string): Credentials | undefined {
 }
 
 // accessOnly: the record belongs to Claude Code, so the dashboard must not use its refresh token.
-async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnly?: boolean }> {
+// message: what the user must do, because Claude Code's record has no live token.
+async function readClaudeRaw(
+  credPath: string,
+): Promise<{ raw: string; accessOnly?: boolean; message?: string }> {
   // 1. Manual secret override (highest priority)
   try {
     const secret = $metrix.secret("claude");
@@ -238,6 +244,7 @@ async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnl
   }
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
+  let message: string | undefined;
   const allowKeychain = !$metrix.platform || $metrix.platform === "darwin";
   if (allowKeychain && typeof $metrix.readCredential === "function") {
     let allowed = true;
@@ -257,10 +264,12 @@ async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnl
         try {
           const item = await $metrix.readCredential("Claude Code-credentials", account);
           if (!item || !item.trim()) continue;
-          if (!fileText) return { raw: item };
-          // An expired file gives way only to a live token, without its refresh token:
-          // renewing Claude Code's own refresh token from here could sign it out.
-          if (isLive(parseClaude(item))) return { raw: item, accessOnly: true };
+          // Use a live token only, and never Claude Code's refresh token:
+          // renewing it from here could sign Claude Code out.
+          const cred = parseClaude(item);
+          if (isLive(cred)) return { raw: item, accessOnly: true };
+          const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
+          message ??= renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN;
         } catch {
           // Try next account candidate.
         }
@@ -269,8 +278,8 @@ async function readClaudeRaw(credPath: string): Promise<{ raw: string; accessOnl
   }
 
   // Nothing better than the expired file; its refresh token may still work.
-  if (fileText) return { raw: fileText };
-  throw new Error("未配置凭据");
+  if (fileText) return { raw: fileText, message };
+  throw new Error(message ?? "未配置凭据");
 }
 
 // A token without an expiry time counts as live; a record without a token does not.
@@ -280,7 +289,7 @@ function isLive(cred: Credentials | undefined): boolean {
 }
 
 async function refreshClaude(cred: Credentials): Promise<Credentials> {
-  if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+  if (!cred.refresh) throw new Error(SIGN_IN_AGAIN);
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: cred.refresh,
@@ -303,12 +312,15 @@ async function refreshClaude(cred: Credentials): Promise<Credentials> {
 
 async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage> {
   const credPath = options.claudeCredentials || DEFAULT_CLAUDE_PATH;
-  const { raw, accessOnly } = await readClaudeRaw(credPath);
+  const { raw, accessOnly, message } = await readClaudeRaw(credPath);
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
-  if (!cred) throw new Error("凭据格式无效");
+  if (!cred) throw new Error(message ?? "凭据格式无效");
   if (accessOnly) cred = { ...cred, refresh: undefined };
   if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
-    cred = await refreshClaude(cred);
+    // A refused renewal of an old file matters less than the state of Claude Code's record.
+    cred = await refreshClaude(cred).catch((error: unknown) => {
+      throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+    });
     claudeCache = { source: raw, value: cred };
   }
 
@@ -330,7 +342,7 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
     data = await load(cred.access);
   } catch (error) {
     if (!/HTTP 401/.test(errorText(error))) throw error;
-    if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+    if (!cred.refresh) throw new Error(message ?? SIGN_IN_AGAIN);
     try {
       cred = await refreshClaude(cred);
       claudeCache = { source: raw, value: cred };
