@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
-import { capture, click, find, host, nodes, text } from "./helpers.ts";
 import type { ProviderUsage } from "../src/types.ts";
+import { capture, click, find, host, nodes, text } from "./helpers.ts";
 
 host();
 let incoming: ProviderUsage[] = [];
@@ -14,6 +14,7 @@ vi.mock("../src/api.ts", () => ({
     gemini: "https://gemini.google.com",
     grok: "https://grok.com",
   },
+  clearBuiltinCaches: () => {},
   loadAll: async () => incoming,
 }));
 const state = await import("../src/state.ts");
@@ -203,9 +204,10 @@ test("renders balance-only relay across panel, tray, notch, and widgets in used 
   state.setDisplayMode("remaining");
   assert.equal(trayView("zh").title, "$18.40");
   assert.match(text(widgetView("en").small), /\$18\.40/);
-  assert.match(text(notchView("en").compact.trailing), /\$18\.40/);
+  assert.match(text(notchView("en").compact.trailing), /\$18\.4/);
 
-  // Clicking the add button opens the relay form view.
+  // Clicking the add button opens the relay form view when capability is available.
+  await state.probeCapabilities();
   click(find(renderPanel("zh"), "添加中转站"));
   assert.match(text(renderPanel("zh")), /添加中转站/);
   state.closeRelayForm();
@@ -682,4 +684,142 @@ test("keeps a non-resetting full quota ahead of forecasts and bounds all widget 
     );
     assert.match(text(tree), /100%/);
   }
+});
+
+test("places safeArea inside Themed, gates relay controls, compacts balance notch wing, enforces tooltip hygiene, clears state on credential change, and cleans up on stop", async () => {
+  const { event } = await import("../src/index.ts");
+  state.resetRelayStateForTest([
+    {
+      id: "bal",
+      type: "sub2api",
+      name: "Big Wallet",
+      baseUrl: "https://wallet.example.com",
+      path: "/v1/usage",
+      userId: "",
+    },
+  ]);
+
+  // 1. safeArea is on the inner Column beneath outer Themed with bg-background.
+  const root = renderPanel("en");
+  assert.equal(root.type, "Themed");
+  assert.equal(root.props?.safeArea, undefined);
+  assert.match(String(root.props?.tw), /\bbg-background\b/);
+  const inner = root.children?.[0] as import("../src/shared/kit.ts").VNode;
+  assert.equal(inner.type, "Column");
+  assert.equal(inner.props?.safeArea, true);
+
+  // 2. canAddRelays gates header +, CmdOrCtrl+N shortcut, and tray menu item uniformly.
+  Object.assign($metrix, { caniuse: async () => false, permissions: undefined });
+  await state.probeCapabilities();
+  const gatedPanel = renderPanel("en");
+  assert.equal(
+    nodes(gatedPanel).find((n) => n.props?.key === "add-relay"),
+    undefined,
+  );
+  assert.equal(
+    "CmdOrCtrl+N" in ((gatedPanel.props?.shortcuts as Record<string, unknown>) ?? {}),
+    false,
+  );
+  assert.equal(
+    trayView("en").menu.some((m) => "label" in m && m.label === "Add relay"),
+    false,
+  );
+  Object.assign($metrix, { caniuse: async () => true });
+  await state.probeCapabilities();
+
+  // 3. Balance-only relay compacts large amounts for the 36 DIP notch wing, and notch expanded renders when outputs().notch is absent.
+  Object.assign($metrix, { outputs: undefined, platform: "darwin" });
+  incoming = [
+    ...missing(["claude", "codex", "gemini", "grok"]),
+    {
+      id: "relay:bal",
+      kind: "relay",
+      relayId: "bal",
+      relayType: "sub2api",
+      name: "Big Wallet",
+      url: "https://wallet.example.com",
+      status: "ok",
+      windows: [],
+      extras: [
+        { id: "balance", labelZh: "余额", labelEn: "Balance", value: "$12,345.67", summary: true },
+      ],
+    },
+  ];
+  await state.refresh();
+  const balNotch = notchView("en");
+  assert.equal(text(balNotch.compact.trailing), "$12k");
+  assert.ok(balNotch.expanded);
+
+  // 4. Tooltip hygiene + detailSubmenu Themed root + Windows wide small widget preserves "Some not updated".
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "ok",
+      windows: [{ span: 5 * HOUR, used: 72, resetsAt: Date.now() + 2 * HOUR }],
+    },
+    {
+      id: "codex",
+      kind: "builtin",
+      name: "Codex",
+      status: "error",
+      error: "HTTP 503",
+      windows: [{ span: 5 * HOUR, used: 30 }],
+      updatedAt: Date.now() - 20 * 60_000,
+    },
+    ...missing(["gemini", "grok"]),
+  ];
+  await state.refresh();
+  state.setCanSubmenuForTest(true);
+  const home = renderPanel("en");
+  const claudeMenu = nodes(home).find(
+    (n) => n.type === "MenuItem" && n.props?.key === "open-detail:claude",
+  )!;
+  assert.equal(claudeMenu.props?.tooltip, undefined);
+  assert.ok(Array.isArray(claudeMenu.props?.contextMenu));
+  const submenu = claudeMenu.props?.submenu as import("../src/shared/kit.ts").VNode;
+  assert.equal(submenu.type, "Themed");
+
+  const modeSegs = nodes(home).filter((n) => n.props?.name === "segment");
+  assert.ok(modeSegs.length > 0);
+  assert.ok(modeSegs.every((seg) => seg.props?.tooltip === undefined));
+
+  const summaryNode = nodes(home).find((n) => n.props?.key === "quota-summary")!;
+  assert.ok(nodes(summaryNode).every((n) => n.props?.tooltip === undefined));
+
+  Object.assign($metrix, { platform: "windows" });
+  assert.match(text(widgetView("en").small), /Some not updated/);
+  Object.assign($metrix, { platform: "darwin" });
+
+  // 5. Changing credentials clears built-in usage immediately and invalidates stale state.
+  state.syncInputs({ claudeCredentials: "~/.claude/first.json" });
+  assert.equal(state.items.find((i) => i.id === "claude")?.status, "ok");
+  state.syncInputs({ claudeCredentials: "~/.claude/second.json" });
+  const clearedClaude = state.items.find((i) => i.id === "claude");
+  assert.equal(clearedClaude?.status, "loading");
+  assert.equal(clearedClaude?.windows.length, 0);
+
+  // 6. lifecycle stop unbinds matchMedia listeners, reduced-motion suppresses spin keyframes, and expand syncs underscore locale safely.
+  const removed: string[] = [];
+  const darkMedia = Object.assign(new EventTarget(), { matches: false });
+  const motionMedia = Object.assign(new EventTarget(), { matches: true });
+  vi.spyOn(darkMedia, "removeEventListener").mockImplementation((type) => {
+    removed.push(type);
+  });
+  vi.stubGlobal("matchMedia", (q: string) =>
+    q.includes("prefers-reduced-motion") ? motionMedia : darkMedia,
+  );
+  await event("lifecycle", { type: "stop" });
+  await event("lifecycle", { type: "start" });
+  const { iconButton } = await import("../src/shared/kit.ts");
+  const reducedSpin = iconButton("refresh", () => {}, { spin: true, tooltip: "Refresh" });
+  assert.equal(reducedSpin.props?.disabled, true);
+  assert.equal(nodes(reducedSpin).find((n) => n.type === "Icon")?.props?.keyframes, undefined);
+  await event("lifecycle", { type: "stop" });
+  assert.ok(removed.includes("change"));
+  Object.assign($metrix, { system: async () => "zh_CN" });
+  await event("lifecycle", { type: "expand" });
+  vi.unstubAllGlobals();
+  state.resetRelayStateForTest([]);
 });

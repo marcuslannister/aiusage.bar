@@ -1,6 +1,18 @@
+import {
+  abortInflightRequests,
+  bindMediaListeners,
+  langOf,
+  unbindMediaListeners,
+  type Env,
+} from "./shared/kit.ts";
 import { initLanguage } from "./shared/lang.ts";
-import { langOf, type Env } from "./shared/kit.ts";
-import { handleNotificationClick, probeCapabilities, refresh, syncInputs } from "./state.ts";
+import {
+  cancelInflight,
+  handleNotificationClick,
+  probeCapabilities,
+  refresh,
+  syncInputs,
+} from "./state.ts";
 import { notchView, renderPanel, trayView, widgetView } from "./views.ts";
 
 const STALE_MS = 5 * 60_000;
@@ -33,20 +45,25 @@ export async function event(
   name: string,
   payload?: { type?: string; tag?: string },
 ): Promise<void> {
+  if (name === "lifecycle" && payload?.type === "stop") {
+    unbindMediaListeners();
+    cancelInflight();
+    abortInflightRequests();
+    return;
+  }
   if (name === "lifecycle" && payload?.type === "start") {
+    bindMediaListeners();
     await initLanguage();
     await probeCapabilities();
   }
   if (name === "system" && payload?.type === "notification.click") {
     handleNotificationClick(payload.tag);
   }
-  if (
-    name === "lifecycle" &&
-    payload?.type === "expand" &&
-    lastEnv &&
-    Date.now() - lastFetch > STALE_MS
-  ) {
-    void refresh();
+  if (name === "lifecycle" && payload?.type === "expand") {
+    await initLanguage();
+    if (lastEnv && Date.now() - lastFetch > STALE_MS) {
+      void refresh();
+    }
   }
 }
 

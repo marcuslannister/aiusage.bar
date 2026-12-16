@@ -1,5 +1,6 @@
 import {
   BUILTIN_IDS,
+  clearBuiltinCaches,
   loadAll,
   NAMES,
   USAGE_URLS,
@@ -39,7 +40,18 @@ import {
   saveRelayConfigs,
   writeRelayTokens,
 } from "./relay.ts";
-import { errorText, freshness, readJSON, t, writeJSON, type Lang } from "./shared/kit.ts";
+import {
+  abortInflightRequests,
+  currentLang,
+  errorText,
+  formatDateTime,
+  freshness,
+  readJSON,
+  setInputLanguage,
+  t,
+  writeJSON,
+  type Lang,
+} from "./shared/kit.ts";
 import {
   type DisplayMode,
   type Forecast,
@@ -126,7 +138,19 @@ export let formPhase: FormPhase = "closed";
 export let formDraft: RelayFormDraft | null = null;
 export let formError = "";
 
-let refreshGen = 0;
+let refreshVersion = 0;
+let resetVersion = 0;
+let refreshQueued = false;
+let lastCredKey: string | null = null;
+const itemVersions = new Map<ProviderId, number>();
+
+function readClaudeSecret(): string {
+  try {
+    return $metrix.secret("claude")?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
 
 function pendingBuiltin(id: BuiltinProviderId): ProviderUsage {
   return {
@@ -179,6 +203,7 @@ export function setTrayStyle(style: TrayStyle): void {
 }
 
 export function syncInputs(inputs: Record<string, unknown>): void {
+  setInputLanguage(inputs.lang);
   if (inputs.displayMode === "used" || inputs.displayMode === "remaining") {
     const inputMode = inputs.displayMode;
     if (!storedDisplayMode || storedDisplayMode.fromInput !== inputMode) {
@@ -199,6 +224,38 @@ export function syncInputs(inputs: Record<string, unknown>): void {
     claudeCredentials: claudeCredentials || undefined,
     codexAuth: codexAuth || undefined,
   };
+  const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
+  if (lastCredKey !== null && lastCredKey !== credKey) {
+    lastCredKey = credKey;
+    resetBuiltinsForCredentialChange();
+  } else {
+    lastCredKey = credKey;
+  }
+}
+
+function resetBuiltinsForCredentialChange(): void {
+  resetVersion++;
+  refreshVersion++;
+  refreshQueued = false;
+  loading = false;
+  refreshingRelays.clear();
+  abortInflightRequests();
+  clearBuiltinCaches();
+  for (const id of BUILTIN_IDS) itemVersions.delete(id);
+  const relayItems = items.filter((item) => item.kind === "relay");
+  items = [...BUILTIN_IDS.map(pendingBuiltin), ...relayItems];
+  if (!relayItems.some((item) => item.status === "ok")) updatedAt = 0;
+  notchActivity = undefined;
+  notchAlerted = {};
+}
+
+export function cancelInflight(): void {
+  resetVersion++;
+  refreshVersion++;
+  refreshQueued = false;
+  loading = false;
+  refreshingRelays.clear();
+  abortInflightRequests();
 }
 
 export async function probeCapabilities(): Promise<void> {
@@ -252,7 +309,9 @@ function remind(item: ProviderUsage, window: Window, key: string): void {
   if (item.url) notificationUrls.set(tag, item.url);
   try {
     const notice = new Notification(`${item.name} ${Math.round(window.used)}%`, {
-      body: window.resetsAt ? new Date(window.resetsAt).toLocaleString() : (window.detail ?? ""),
+      body: window.resetsAt
+        ? formatDateTime(window.resetsAt, currentLang())
+        : (window.detail ?? ""),
       tag,
     });
     if (item.url) {
@@ -334,41 +393,58 @@ function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): P
 }
 
 export async function refresh(): Promise<void> {
-  if (loading) return;
+  if (loading) {
+    refreshQueued = true;
+    return;
+  }
   loading = true;
-  const gen = ++refreshGen;
+  const version = ++refreshVersion;
+  const reset = resetVersion;
+  const lang = currentLang();
   $metrix.invalidate();
   try {
     const relaySnapshot = [...relays];
     const tokens = readRelayTokens();
-    const next = await loadAll(builtinOptions, relaySnapshot, tokens);
-    if (gen !== refreshGen) return;
-    await recordHistory(next);
-    if (gen !== refreshGen) return;
-    alertWindows(next);
+    const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang);
+    if (reset !== resetVersion) return;
     const activeIds = new Set<ProviderId>([
       ...BUILTIN_IDS,
       ...relays.map((r) => relayProviderId(r.id)),
     ]);
-    items = next
-      .filter((item) => activeIds.has(item.id))
-      .map((item) =>
-        mergeUsage(
-          item,
-          items.find((before) => before.id === item.id),
-        ),
-      );
-    // Preserve relays added while this refresh was in flight.
-    for (const relay of relays) {
-      const pid = relayProviderId(relay.id);
-      if (!items.some((item) => item.id === pid)) {
-        items.push(pendingRelay(relay));
+    // Only commit providers that were not superseded by a newer refreshRelay() call.
+    const freshNext = next.filter(
+      (item) => activeIds.has(item.id) && version >= (itemVersions.get(item.id) ?? 0),
+    );
+    await recordHistory(freshNext);
+    if (reset !== resetVersion) return;
+    alertWindows(freshNext);
+    const freshById = new Map(freshNext.map((item) => [item.id, item]));
+    const nextItems: ProviderUsage[] = [];
+    for (const id of activeIds) {
+      const incomingItem = freshById.get(id);
+      const existing = items.find((before) => before.id === id);
+      if (incomingItem && version >= (itemVersions.get(id) ?? 0)) {
+        itemVersions.set(id, version);
+        nextItems.push(mergeUsage(incomingItem, existing));
+      } else if (existing) {
+        nextItems.push(existing);
+      } else {
+        const relay = relays.find((r) => relayProviderId(r.id) === id);
+        if (relay) nextItems.push(pendingRelay(relay));
       }
     }
+    items = nextItems;
     if (items.some((item) => item.status === "ok")) updatedAt = Date.now();
   } finally {
-    loading = false;
-    $metrix.invalidate();
+    if (reset === resetVersion) {
+      loading = false;
+      if (refreshQueued) {
+        refreshQueued = false;
+        void refresh();
+      } else {
+        $metrix.invalidate();
+      }
+    }
   }
 }
 
@@ -382,15 +458,21 @@ export async function refreshRelay(relayId: string): Promise<void> {
   const relay = relays.find((r) => r.id === relayId);
   if (!relay || refreshingRelays.has(relay)) return;
   refreshingRelays.add(relay);
+  const version = ++refreshVersion;
+  const reset = resetVersion;
+  const lang = currentLang();
   $metrix.invalidate();
   try {
     const pid = relayProviderId(relayId);
     const tokens = readRelayTokens();
-    const result = await loadRelay(relay, tokens[relay.id] ?? "");
-    if (!relays.includes(relay)) return;
+    const result = await loadRelay(relay, tokens[relay.id] ?? "", lang);
+    if (reset !== resetVersion || !relays.includes(relay)) return;
+    if (version < (itemVersions.get(pid) ?? 0)) return;
     await recordHistory([result]);
-    if (!relays.includes(relay)) return;
+    if (reset !== resetVersion || !relays.includes(relay)) return;
+    if (version < (itemVersions.get(pid) ?? 0)) return;
     alertWindows([result]);
+    itemVersions.set(pid, version);
     const existing = items.find((item) => item.id === pid);
     const merged = mergeUsage(result, existing);
     items = existing ? items.map((item) => (item.id === pid ? merged : item)) : [...items, merged];
@@ -606,7 +688,7 @@ export async function submitRelayForm(lang: Lang = "en"): Promise<boolean> {
     const id = draft.editingId ?? newRelayId();
     const existing = draft.editingId ? relays.find((r) => r.id === draft.editingId) : undefined;
     const nextTokens = { ...tokens, [id]: effectiveToken };
-    await writeRelayTokens(nextTokens);
+    await writeRelayTokens(nextTokens, lang);
 
     let name = draft.name.trim();
     if (!name && !existing?.name) {
@@ -717,6 +799,14 @@ export function setTrayCapabilitiesForTest(content: boolean, icon = content): vo
 export function resetRelayStateForTest(nextRelays: RelayConfig[] = []): void {
   relays = [...nextRelays];
   items = initialItems();
+  updatedAt = 0;
+  loading = false;
+  refreshVersion = 0;
+  resetVersion = 0;
+  refreshQueued = false;
+  lastCredKey = null;
+  itemVersions.clear();
+  refreshingRelays.clear();
   page = { kind: "home" };
   selectedWindows = {};
   displayMode = "used";

@@ -1,12 +1,21 @@
+import { ago, clock, formatDateTime } from "./format.ts";
 import { ICON_NAMES, SVG_BODIES, type IconName } from "./icons.ts";
-import { ago, clock } from "./format.ts";
 import { t, type Lang } from "./lang.ts";
 
 export type { IconName };
 export type { Lang, Env } from "./lang.ts";
-export { langOf, t } from "./lang.ts";
-export { ago, bytes, clock, num, percent, when, zonedParts } from "./format.ts";
-export { fetchWithTimeout } from "./http.ts";
+export { currentLang, langOf, setInputLanguage, t } from "./lang.ts";
+export {
+  ago,
+  clock,
+  formatDate,
+  formatDateTime,
+  num,
+  percent,
+  when,
+  zonedParts,
+} from "./format.ts";
+export { abortInflightRequests, fetchWithTimeout, sanitizeErrorText } from "./http.ts";
 export { readJSON, writeJSON } from "./storage.ts";
 
 export type Tone = "success" | "warning" | "danger" | "accent" | "muted";
@@ -113,7 +122,8 @@ export function iconButton(
   const inline = (SVG_BODIES as Partial<Record<IconName, string>>)[name];
   const busy = Boolean(options.spin);
   const disabled = Boolean(options.disabled || busy);
-  const iconNode = busy
+  const animateSpin = busy && !prefersReducedMotion();
+  const iconNode = animateSpin
     ? h("Icon", {
         ...(inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] }),
         width: iconSize,
@@ -140,10 +150,14 @@ export function iconButton(
       center: true,
       label: options.label ?? options.tooltip ?? name,
       disabled,
-      dimDisabled: !busy,
+      dimDisabled: !animateSpin,
       focusRingColor: "text",
       tooltip: options.tooltip,
-      tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${disabled ? "" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+      tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 ${
+        disabled
+          ? "cursor-default"
+          : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed"
+      }`,
       ...(disabled ? {} : { onClick }),
     },
     iconNode,
@@ -184,7 +198,6 @@ export function segments<Value extends string>(options: {
             name: "segment",
             index,
             label: item.label,
-            tooltip: item.label,
             width,
             height: 24,
             focusRingColor: "text",
@@ -233,20 +246,45 @@ export interface Look {
   light: string;
 }
 
-interface DarkQuery {
+interface MediaQuery {
   matches: boolean;
   addEventListener?: (type: "change", listener: () => void) => void;
+  removeEventListener?: (type: "change", listener: () => void) => void;
 }
 
-let darkQuery: DarkQuery | null | undefined;
+let darkQuery: MediaQuery | null | undefined;
+let motionQuery: MediaQuery | null | undefined;
+const onMediaChange = () => $metrix.invalidate();
+
+export function bindMediaListeners(): void {
+  const media = (globalThis as { matchMedia?: (query: string) => MediaQuery }).matchMedia;
+  if (darkQuery === undefined) {
+    darkQuery = media ? media("(prefers-color-scheme: dark)") : null;
+    darkQuery?.addEventListener?.("change", onMediaChange);
+  }
+  if (motionQuery === undefined) {
+    const rawMotion = media ? media("(prefers-reduced-motion: reduce)") : null;
+    // Ignore shared mock objects returned for all matchMedia queries in tests.
+    motionQuery = rawMotion && rawMotion !== darkQuery ? rawMotion : null;
+    motionQuery?.addEventListener?.("change", onMediaChange);
+  }
+}
+
+export function unbindMediaListeners(): void {
+  darkQuery?.removeEventListener?.("change", onMediaChange);
+  motionQuery?.removeEventListener?.("change", onMediaChange);
+  darkQuery = undefined;
+  motionQuery = undefined;
+}
 
 export function prefersDark(): boolean {
-  if (darkQuery === undefined) {
-    const media = (globalThis as { matchMedia?: (query: string) => DarkQuery }).matchMedia;
-    darkQuery = media ? media("(prefers-color-scheme: dark)") : null;
-    darkQuery?.addEventListener?.("change", () => $metrix.invalidate());
-  }
+  bindMediaListeners();
   return darkQuery?.matches ?? true;
+}
+
+export function prefersReducedMotion(): boolean {
+  bindMediaListeners();
+  return motionQuery?.matches ?? false;
 }
 
 export function panel(
@@ -256,26 +294,15 @@ export function panel(
   children: Child[],
   extraProps: Record<string, unknown> = {},
 ): VNode {
-  const root = {
+  const shell = {
     preferredWidth: width,
     ...(height !== null ? { preferredHeight: height } : {}),
-    safeArea: true,
-    tw: "size-full min-w-0 min-h-0 text-text",
+    tw: "size-full min-w-0 min-h-0 bg-background text-text",
     ...extraProps,
   };
-  if (!look) return h("Column", root, ...children);
-  return h(
-    "Column",
-    root,
-    h(
-      "Themed",
-      {
-        theme: prefersDark() ? look.dark : look.light,
-        tw: "size-full min-w-0 min-h-0 bg-background text-text",
-      },
-      ...children,
-    ),
-  );
+  const body = h("Column", { safeArea: true, tw: "size-full min-w-0 min-h-0" }, ...children);
+  if (!look) return h("Column", shell, body);
+  return h("Themed", { theme: prefersDark() ? look.dark : look.light, ...shell }, body);
 }
 
 export interface Status {
@@ -441,7 +468,7 @@ export function freshness(updatedAt: number, interval: number, lang: Lang) {
     text: updatedAt
       ? `${stale ? t(lang, "数据已过期 · ", "Stale · ") : ""}${ago(updatedAt, lang)}`
       : t(lang, "尚未更新", "Not updated yet"),
-    tooltip: updatedAt ? new Date(updatedAt).toLocaleString() : "",
+    tooltip: updatedAt ? formatDateTime(updatedAt, lang) : "",
     time: updatedAt ? clock(updatedAt) : "—",
   };
 }

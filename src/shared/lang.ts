@@ -11,12 +11,27 @@ export interface Env {
 }
 
 let appLanguage: Lang = "en";
+let inputLanguage: Lang | null = null;
 
 export async function initLanguage(): Promise<void> {
-  if (await $metrix.caniuse?.("app.locale")) {
-    const locale = await $metrix.system("app.locale");
-    appLanguage = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale) ? "zh" : "en";
+  try {
+    if (await $metrix.caniuse?.("app.locale")) {
+      const locale = await $metrix.system("app.locale");
+      if (typeof locale === "string" && locale) {
+        appLanguage = /^zh(?:$|[-_](?:hans|cn|sg)(?:[-_]|$))/i.test(locale) ? "zh" : "en";
+      }
+    }
+  } catch {
+    // Keep existing language when host locale lookup is unavailable or fails.
   }
+}
+
+export function setInputLanguage(value: unknown): void {
+  inputLanguage = value === "zh" || value === "en" ? value : null;
+}
+
+export function currentLang(): Lang {
+  return inputLanguage ?? appLanguage;
 }
 
 export function langOf(env: Env): Lang {

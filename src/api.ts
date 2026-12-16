@@ -1,5 +1,12 @@
-import { errorText, fetchWithTimeout } from "./shared/kit.ts";
 import { loadRelay } from "./relay.ts";
+import {
+  currentLang,
+  errorText,
+  fetchWithTimeout,
+  sanitizeErrorText,
+  t,
+  type Lang,
+} from "./shared/kit.ts";
 import {
   DAY,
   HOUR,
@@ -75,15 +82,30 @@ export const USAGE_URLS: Record<BuiltinProviderId, string> = {
   grok: "https://grok.com",
 };
 
-const PROVIDER_HINTS: Record<BuiltinProviderId, string> = {
-  claude: "运行 claude 登录或在设置中粘贴凭据",
-  codex: "运行 codex login",
-  gemini: "运行 gemini 登录",
-  grok: "运行 grok 登录",
-};
+function providerHint(id: BuiltinProviderId, lang: Lang): string {
+  switch (id) {
+    case "claude":
+      return t(
+        lang,
+        "运行 claude 登录或在设置中粘贴凭据",
+        "Run claude to sign in or paste credentials in settings",
+      );
+    case "codex":
+      return t(lang, "运行 codex login", "Run codex login");
+    case "gemini":
+      return t(lang, "运行 gemini 登录", "Run gemini to sign in");
+    case "grok":
+      return t(lang, "运行 grok 登录", "Run grok to sign in");
+  }
+}
 
 let claudeCache: CachedCredentials | undefined;
 let codexCache: CachedCredentials | undefined;
+
+export function clearBuiltinCaches(): void {
+  claudeCache = undefined;
+  codexCache = undefined;
+}
 
 function asNumber(value: unknown): number | undefined {
   if (value === null || value === undefined || value === "") return undefined;
@@ -128,29 +150,31 @@ function formatCodexPlan(raw: unknown): string | undefined {
   );
 }
 
-async function readFileText(path: string): Promise<string> {
+async function readFileText(path: string, lang: Lang): Promise<string> {
   if (typeof $metrix.readFile === "function") {
     const text = await $metrix.readFile(path);
-    if (!text.trim()) throw new Error(`空文件：${path}`);
+    if (!text.trim()) throw new Error(t(lang, `空文件：${path}`, `Empty file: ${path}`));
     return text;
   }
   if ($metrix.files && typeof $metrix.files.read === "function") {
     const bytes = await $metrix.files.read(path, { length: 1_048_576 });
-    if (!bytes.length) throw new Error(`空文件：${path}`);
+    if (!bytes.length) throw new Error(t(lang, `空文件：${path}`, `Empty file: ${path}`));
     return new TextDecoder().decode(bytes);
   }
   throw new Error(`ENOENT: ${path}`);
 }
 
-async function readJSONFile(path: string): Promise<Record<string, unknown>> {
-  const text = await readFileText(path);
+async function readJSONFile(path: string, lang: Lang): Promise<Record<string, unknown>> {
+  const text = await readFileText(path, lang);
   return JSON.parse(text) as Record<string, unknown>;
 }
 
 async function requestJSON(
   url: string,
-  init?: RequestInit,
+  init: RequestInit | undefined,
+  lang: Lang,
   rateLimitMessage?: string,
+  secrets: readonly string[] = [],
 ): Promise<Record<string, unknown>> {
   const response = await fetchWithTimeout(url, init, 15_000);
   if (response.status === 429 && rateLimitMessage) {
@@ -158,15 +182,23 @@ async function requestJSON(
   }
   if (!response.ok) {
     const body = await response.text().catch(() => "");
-    throw new Error(`HTTP ${response.status}${body ? `：${body.slice(0, 120)}` : ""}`);
+    const snippet = body ? sanitizeErrorText(body, secrets).slice(0, 120) : "";
+    throw new Error(
+      `HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`,
+    );
   }
   return (await response.json()) as Record<string, unknown>;
 }
 
-function providerError(id: BuiltinProviderId, error: unknown): ProviderUsage {
-  const message = errorText(error);
+function providerError(
+  id: BuiltinProviderId,
+  error: unknown,
+  lang: Lang,
+  secrets: readonly string[] = [],
+): ProviderUsage {
+  const message = sanitizeErrorText(errorText(error), secrets);
   const missing =
-    /ENOENT|空文件|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|未配置凭据/i.test(
+    /ENOENT|空文件|empty file|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|not signed in|未配置凭据|credentials not configured/i.test(
       message,
     );
   return {
@@ -176,8 +208,8 @@ function providerError(id: BuiltinProviderId, error: unknown): ProviderUsage {
     url: USAGE_URLS[id],
     status: missing ? "missing" : "error",
     windows: [],
-    error: missing ? "尚未登录" : message,
-    hint: PROVIDER_HINTS[id],
+    error: missing ? t(lang, "尚未登录", "Not signed in") : message,
+    hint: providerHint(id, lang),
   };
 }
 
@@ -205,7 +237,7 @@ function parseClaude(raw: string): Credentials | undefined {
   }
 }
 
-async function readClaudeRaw(credPath: string): Promise<string> {
+async function readClaudeRaw(credPath: string, lang: Lang): Promise<string> {
   // 1. Manual secret override (highest priority)
   try {
     const secret = $metrix.secret("claude");
@@ -217,7 +249,7 @@ async function readClaudeRaw(credPath: string): Promise<string> {
   // 2. Local credentials file (~/.claude/.credentials.json or user-selected path)
   if (credPath.trim()) {
     try {
-      const fileText = await readFileText(credPath.trim());
+      const fileText = await readFileText(credPath.trim(), lang);
       if (fileText.trim()) return fileText;
     } catch {
       // Fall through to Keychain on macOS.
@@ -251,37 +283,64 @@ async function readClaudeRaw(credPath: string): Promise<string> {
     }
   }
 
-  throw new Error("未配置凭据");
+  throw new Error(t(lang, "未配置凭据", "Credentials not configured"));
 }
 
-async function refreshClaude(cred: Credentials): Promise<Credentials> {
-  if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+async function refreshClaude(
+  cred: Credentials,
+  lang: Lang,
+  secrets: string[],
+): Promise<Credentials> {
+  if (!cred.refresh) {
+    throw new Error(
+      t(
+        lang,
+        "登录已过期，请运行 claude 重新登录",
+        "Session expired. Run claude to sign in again.",
+      ),
+    );
+  }
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: cred.refresh,
     client_id: CLAUDE_CLIENT_ID,
   });
-  const data = await requestJSON("https://platform.claude.com/v1/oauth/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body,
-  });
+  const data = await requestJSON(
+    "https://platform.claude.com/v1/oauth/token",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body,
+    },
+    lang,
+    undefined,
+    secrets,
+  );
   const access = readText(data.access_token);
-  if (!access) throw new Error("凭据刷新失败");
+  if (!access) throw new Error(t(lang, "凭据刷新失败", "Failed to refresh credentials"));
+  secrets.push(access);
+  const nextRefresh = readText(data.refresh_token) ?? cred.refresh;
+  if (nextRefresh) secrets.push(nextRefresh);
   return {
     access,
-    refresh: readText(data.refresh_token) ?? cred.refresh,
+    refresh: nextRefresh,
     expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1000,
     plan: cred.plan,
   };
 }
 
-async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage> {
-  const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+async function fetchClaude(
+  options: BuiltinOptions,
+  lang: Lang,
+  secrets: string[],
+): Promise<ProviderUsage> {
+  const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
-  if (!cred) throw new Error("凭据格式无效");
+  if (!cred) throw new Error(t(lang, "凭据格式无效", "Invalid credentials format"));
+  secrets.push(cred.access);
+  if (cred.refresh) secrets.push(cred.refresh);
   if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
-    cred = await refreshClaude(cred);
+    cred = await refreshClaude(cred, lang, secrets);
     claudeCache = { source: raw, value: cred };
   }
 
@@ -295,7 +354,13 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
           Accept: "application/json",
         },
       },
-      "Anthropic 正在限流，请稍后重试",
+      lang,
+      t(
+        lang,
+        "Anthropic 正在限流，请稍后重试",
+        "Anthropic is rate limiting requests. Try again later.",
+      ),
+      secrets,
     );
 
   let data: Record<string, unknown>;
@@ -303,8 +368,16 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
     data = await load(cred.access);
   } catch (error) {
     if (!/HTTP 401/.test(errorText(error))) throw error;
-    if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
-    cred = await refreshClaude(cred);
+    if (!cred.refresh) {
+      throw new Error(
+        t(
+          lang,
+          "登录已过期，请运行 claude 重新登录",
+          "Session expired. Run claude to sign in again.",
+        ),
+      );
+    }
+    cred = await refreshClaude(cred, lang, secrets);
     claudeCache = { source: raw, value: cred };
     data = await load(cred.access);
   }
@@ -344,7 +417,9 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
     });
   }
 
-  if (!windows.length && !extras.length) throw new Error("Claude 未返回配额");
+  if (!windows.length && !extras.length) {
+    throw new Error(t(lang, "Claude 未返回配额", "Claude returned no quota data"));
+  }
   return {
     id: "claude",
     kind: "builtin",
@@ -357,23 +432,44 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
   };
 }
 
-async function refreshCodex(cred: Credentials): Promise<Credentials> {
-  if (!cred.refresh) throw new Error("Codex 登录已过期，运行 codex login");
-  const data = await requestJSON("https://auth.openai.com/oauth/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      client_id: CODEX_CLIENT_ID,
-      grant_type: "refresh_token",
-      refresh_token: cred.refresh,
-      scope: "openid profile email",
-    }),
-  });
+async function refreshCodex(
+  cred: Credentials,
+  lang: Lang,
+  secrets: string[],
+): Promise<Credentials> {
+  if (!cred.refresh) {
+    throw new Error(
+      t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."),
+    );
+  }
+  const data = await requestJSON(
+    "https://auth.openai.com/oauth/token",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: CODEX_CLIENT_ID,
+        grant_type: "refresh_token",
+        refresh_token: cred.refresh,
+        scope: "openid profile email",
+      }),
+    },
+    lang,
+    undefined,
+    secrets,
+  );
   const access = readText(data.access_token);
-  if (!access) throw new Error("Codex 刷新失败，运行 codex login");
+  if (!access) {
+    throw new Error(
+      t(lang, "Codex 刷新失败，运行 codex login", "Codex token refresh failed. Run codex login."),
+    );
+  }
+  secrets.push(access);
+  const nextRefresh = readText(data.refresh_token) ?? cred.refresh;
+  if (nextRefresh) secrets.push(nextRefresh);
   return {
     access,
-    refresh: readText(data.refresh_token) ?? cred.refresh,
+    refresh: nextRefresh,
     expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1000,
   };
 }
@@ -401,18 +497,32 @@ function parseCodexRateLimit(rate: unknown, prefix: string, name?: string): Wind
   return out;
 }
 
-async function fetchCodex(options: BuiltinOptions = {}): Promise<ProviderUsage> {
+async function fetchCodex(
+  options: BuiltinOptions,
+  lang: Lang,
+  secrets: string[],
+): Promise<ProviderUsage> {
   const path = (options.codexAuth || DEFAULT_CODEX_PATH).trim() || DEFAULT_CODEX_PATH;
-  const file = await readJSONFile(path);
+  const file = await readJSONFile(path, lang);
   const tokens = (file.tokens ?? {}) as Record<string, unknown>;
   const access = readText(tokens.access_token);
   const account = readText(tokens.account_id);
-  if (!access) throw new Error("Codex 凭据不完整，运行 codex login");
+  if (!access) {
+    throw new Error(
+      t(
+        lang,
+        "Codex 凭据不完整，运行 codex login",
+        "Incomplete Codex credentials. Run codex login.",
+      ),
+    );
+  }
   const source = JSON.stringify(tokens);
   let cred =
     codexCache?.source === source
       ? codexCache.value
       : { access, refresh: readText(tokens.refresh_token) };
+  secrets.push(cred.access);
+  if (cred.refresh) secrets.push(cred.refresh);
 
   const load = async (token: string) => {
     const headers: Record<string, string> = {
@@ -423,7 +533,13 @@ async function fetchCodex(options: BuiltinOptions = {}): Promise<ProviderUsage> 
     return requestJSON(
       "https://chatgpt.com/backend-api/wham/usage",
       { headers },
-      "ChatGPT 正在限流，请稍后重试",
+      lang,
+      t(
+        lang,
+        "ChatGPT 正在限流，请稍后重试",
+        "ChatGPT is rate limiting requests. Try again later.",
+      ),
+      secrets,
     );
   };
 
@@ -433,10 +549,14 @@ async function fetchCodex(options: BuiltinOptions = {}): Promise<ProviderUsage> 
   } catch (error) {
     const message = errorText(error);
     if (!/HTTP 401/.test(message)) {
-      if (/HTTP 403/.test(message)) throw new Error("Codex 登录已过期，运行 codex login");
+      if (/HTTP 403/.test(message)) {
+        throw new Error(
+          t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."),
+        );
+      }
       throw error;
     }
-    cred = await refreshCodex(cred);
+    cred = await refreshCodex(cred, lang, secrets);
     codexCache = { source, value: cred };
     data = await load(cred.access);
   }
@@ -477,7 +597,9 @@ async function fetchCodex(options: BuiltinOptions = {}): Promise<ProviderUsage> 
     }
   }
 
-  if (!windows.length && !extras.length) throw new Error("Codex 未返回配额");
+  if (!windows.length && !extras.length) {
+    throw new Error(t(lang, "Codex 未返回配额", "Codex returned no quota data"));
+  }
   return {
     id: "codex",
     kind: "builtin",
@@ -490,13 +612,22 @@ async function fetchCodex(options: BuiltinOptions = {}): Promise<ProviderUsage> 
   };
 }
 
-async function fetchGemini(): Promise<ProviderUsage> {
+async function fetchGemini(
+  _options: BuiltinOptions,
+  lang: Lang,
+  secrets: string[],
+): Promise<ProviderUsage> {
   const path = "~/.gemini/oauth_creds.json";
-  const file = await readJSONFile(path);
+  const file = await readJSONFile(path, lang);
   const access = readText(file.access_token);
-  if (!access) throw new Error("Gemini 凭据不完整，运行 gemini");
+  if (!access) {
+    throw new Error(
+      t(lang, "Gemini 凭据不完整，运行 gemini", "Incomplete Gemini credentials. Run gemini."),
+    );
+  }
+  secrets.push(access);
   const expiry = asTime(file.expiry_date);
-  if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+  if (expiry && expiry < Date.now()) throw new Error(t(lang, "登录已过期", "Session expired"));
 
   const headers = {
     Authorization: `Bearer ${access}`,
@@ -509,6 +640,9 @@ async function fetchGemini(): Promise<ProviderUsage> {
     const assist = await requestJSON(
       "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
       { method: "POST", headers, body: "{}" },
+      lang,
+      undefined,
+      secrets,
     );
     const projectValue = assist.cloudaicompanionProject;
     if (typeof projectValue === "string") project = projectValue;
@@ -524,6 +658,9 @@ async function fetchGemini(): Promise<ProviderUsage> {
   const quota = await requestJSON(
     "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
     { method: "POST", headers, body: JSON.stringify(project ? { project } : {}) },
+    lang,
+    undefined,
+    secrets,
   );
   const buckets = Array.isArray(quota.buckets) ? quota.buckets : [];
   const windows: Window[] = [];
@@ -538,7 +675,9 @@ async function fetchGemini(): Promise<ProviderUsage> {
       resetsAt: asTime(bucket.resetTime),
     });
   }
-  if (!windows.length) throw new Error("Gemini 未返回配额");
+  if (!windows.length) {
+    throw new Error(t(lang, "Gemini 未返回配额", "Gemini returned no quota data"));
+  }
   windows.sort((a, b) => b.used - a.used);
   return {
     id: "gemini",
@@ -551,9 +690,13 @@ async function fetchGemini(): Promise<ProviderUsage> {
   };
 }
 
-async function fetchGrok(): Promise<ProviderUsage> {
+async function fetchGrok(
+  _options: BuiltinOptions,
+  lang: Lang,
+  secrets: string[],
+): Promise<ProviderUsage> {
   const path = "~/.grok/auth.json";
-  const file = await readJSONFile(path);
+  const file = await readJSONFile(path, lang);
   let entry: Record<string, unknown> | undefined;
   for (const [scope, value] of Object.entries(file)) {
     if (!value || typeof value !== "object") continue;
@@ -562,20 +705,37 @@ async function fetchGrok(): Promise<ProviderUsage> {
     if (scope.startsWith("https://auth.x.ai") || scope.includes("/sign-in")) entry = item;
   }
   const access = readText(entry?.key);
-  if (!access) throw new Error("Grok 凭据不完整，运行 grok 登录");
+  if (!access) {
+    throw new Error(
+      t(
+        lang,
+        "Grok 凭据不完整，运行 grok 登录",
+        "Incomplete Grok credentials. Run grok to sign in.",
+      ),
+    );
+  }
+  secrets.push(access);
   const expiry = asTime(entry?.expires_at);
-  if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+  if (expiry && expiry < Date.now()) throw new Error(t(lang, "登录已过期", "Session expired"));
 
-  const data = await requestJSON("https://cli-chat-proxy.grok.com/v1/billing?format=credits", {
-    headers: {
-      Authorization: `Bearer ${access}`,
-      "X-XAI-Token-Auth": "xai-grok-cli",
-      Accept: "application/json",
+  const data = await requestJSON(
+    "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+    {
+      headers: {
+        Authorization: `Bearer ${access}`,
+        "X-XAI-Token-Auth": "xai-grok-cli",
+        Accept: "application/json",
+      },
     },
-  });
+    lang,
+    undefined,
+    secrets,
+  );
   const config = (data.config ?? {}) as Record<string, unknown>;
   const used = asNumber(config.creditUsagePercent);
-  if (used === undefined) throw new Error("Grok 未返回配额");
+  if (used === undefined) {
+    throw new Error(t(lang, "Grok 未返回配额", "Grok returned no quota data"));
+  }
   const period = (config.currentPeriod ?? {}) as Record<string, unknown>;
   const start = asTime(period.start);
   const end = asTime(period.end) ?? asTime(config.billingPeriodEnd);
@@ -605,7 +765,10 @@ async function fetchGrok(): Promise<ProviderUsage> {
   };
 }
 
-const FETCHERS: Record<BuiltinProviderId, (options?: BuiltinOptions) => Promise<ProviderUsage>> = {
+const FETCHERS: Record<
+  BuiltinProviderId,
+  (options: BuiltinOptions, lang: Lang, secrets: string[]) => Promise<ProviderUsage>
+> = {
   claude: fetchClaude,
   codex: fetchCodex,
   gemini: fetchGemini,
@@ -615,11 +778,13 @@ const FETCHERS: Record<BuiltinProviderId, (options?: BuiltinOptions) => Promise<
 export async function loadProvider(
   id: BuiltinProviderId,
   options: BuiltinOptions = {},
+  lang: Lang = currentLang(),
 ): Promise<ProviderUsage> {
+  const secrets: string[] = [];
   try {
-    return await FETCHERS[id](options);
+    return await FETCHERS[id](options, lang, secrets);
   } catch (error) {
-    return providerError(id, error);
+    return providerError(id, error, lang, secrets);
   }
 }
 
@@ -627,9 +792,10 @@ export async function loadAll(
   options: BuiltinOptions = {},
   relays: RelayConfig[] = [],
   relayTokens: Record<string, string> = {},
+  lang: Lang = currentLang(),
 ): Promise<ProviderUsage[]> {
   return Promise.all([
-    ...BUILTIN_IDS.map((id) => loadProvider(id, options)),
-    ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "")),
+    ...BUILTIN_IDS.map((id) => loadProvider(id, options, lang)),
+    ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang)),
   ]);
 }

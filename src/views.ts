@@ -1,18 +1,35 @@
+import {
+  USAGE_URLS,
+  type BuiltinProviderId,
+  type ExtraMetric,
+  type ProviderUsage,
+  type RelayType,
+  type Window,
+} from "./api.ts";
+import {
+  normalizeRelayPath,
+  normalizeRelayUrl,
+  OPENROUTER_DEFAULT_BASE_URL,
+  RELAY_META,
+  RELAY_TYPES,
+} from "./relay.ts";
 import { brandSvg, type BrandId } from "./shared/brands.ts";
 import {
   actionButton,
+  clock,
   divider,
-  segments,
+  formatDateTime,
   freshness,
   h,
   Icon,
   iconButton,
   iconSvg,
   panel,
+  prefersDark,
+  segments,
   t,
   T,
   toneToken,
-  prefersDark,
   topbar,
   usageBar,
   when,
@@ -33,21 +50,6 @@ import {
   type Family,
   type WidgetColor,
 } from "./shared/widget.ts";
-import {
-  USAGE_URLS,
-  type BuiltinProviderId,
-  type ExtraMetric,
-  type ProviderUsage,
-  type RelayType,
-  type Window,
-} from "./api.ts";
-import {
-  normalizeRelayPath,
-  normalizeRelayUrl,
-  OPENROUTER_DEFAULT_BASE_URL,
-  RELAY_META,
-  RELAY_TYPES,
-} from "./relay.ts";
 import {
   activeNotchActivity,
   canAddRelays,
@@ -593,10 +595,9 @@ function quotaSummary(lang: Lang, initialLoading: boolean): VNode {
         ? h(
             "Row",
             { tw: "items-center gap-2 min-w-0" },
-            T(item.name, { tw: "text-[24px] font-semibold truncate min-w-0", tooltip: item.name }),
+            T(item.name, { tw: "text-[24px] font-semibold truncate min-w-0" }),
             T(value, {
               tw: `font-mono font-semibold shrink-0 max-w-[170px] truncate ${value.length > 7 ? "text-[17px]" : "text-[24px]"}`,
-              tooltip: value,
             }),
             window ? T(modeWord(lang), { tw: "shrink-0 text-[11px] text-textMuted" }) : null,
           )
@@ -619,7 +620,6 @@ function quotaSummary(lang: Lang, initialLoading: boolean): VNode {
             }),
             T(detail, {
               tw: "text-[11px] text-textMuted truncate flex-1 min-w-0 tabular-nums",
-              tooltip: detail,
             }),
           )
         : null,
@@ -667,8 +667,8 @@ function windowTooltip(item: ProviderUsage, window: Window, lang: Lang): string 
     parts.push(
       t(
         lang,
-        `重置时间：${new Date(window.resetsAt).toLocaleString()}`,
-        `Resets: ${new Date(window.resetsAt).toLocaleString()}`,
+        `重置时间：${formatDateTime(window.resetsAt, lang)}`,
+        `Resets: ${formatDateTime(window.resetsAt, lang)}`,
       ),
     );
   }
@@ -909,7 +909,7 @@ function detailSummaryOverview(
           w.resetsAt && !summary.text.includes(compactTime(w.resetsAt))
             ? h(
                 "Row",
-                { tw: "items-center gap-1 pt-0.5", tooltip: resetText(w, lang) },
+                { tw: "items-center gap-1 pt-0.5" },
                 Icon("clock", 11, "textMuted"),
                 T(resetText(w, lang), {
                   tw: "text-[11px] text-textMuted tabular-nums truncate",
@@ -1266,10 +1266,17 @@ function detailBody(item: ProviderUsage, selectedKey: string, lang: Lang): VNode
 export function detailSubmenu(item: ProviderUsage, lang: Lang): VNode {
   const selectedKey = selectedWindows[item.id] ?? "";
   return h(
-    "Column",
-    { fillWidth: true, minWidth: 0, minHeight: 0, textColor: "text" },
-    detailHeader(item, lang, false),
-    h("Scroll", { grow: 1, minHeight: 0, fillWidth: true }, detailBody(item, selectedKey, lang)),
+    "Themed",
+    {
+      theme: prefersDark() ? LOOK.dark : LOOK.light,
+      tw: "size-full min-w-0 min-h-0 bg-background text-text",
+    },
+    h(
+      "Column",
+      { fillWidth: true, minWidth: 0, minHeight: 0, textColor: "text" },
+      detailHeader(item, lang, false),
+      h("Scroll", { grow: 1, minHeight: 0, fillWidth: true }, detailBody(item, selectedKey, lang)),
+    ),
   );
 }
 
@@ -1378,8 +1385,9 @@ function detailTrigger(
   label: string,
   content: VNode,
   tooltip?: string,
+  withContextMenu = false,
 ) {
-  const contextMenu = tooltip && providerContextMenu(item, lang);
+  const contextMenu = withContextMenu ? providerContextMenu(item, lang) : undefined;
   const row = h(
     "Row",
     { tw: "w-full items-center gap-2 min-w-0" },
@@ -1391,7 +1399,7 @@ function detailTrigger(
     label,
     focusRingColor: "text",
     focusRingOffset: -2,
-    ...(tooltip ? { tooltip } : {}),
+    ...(tooltip && !canSubmenu ? { tooltip } : {}),
     ...(contextMenu ? { contextMenu } : {}),
     tw: "w-full px-2 py-1.5 rounded-md cursor-pointer hover:bg-text/5 active:bg-text/15 focus-visible:bg-text/10",
   };
@@ -1413,11 +1421,7 @@ function detailTrigger(
 
 function providerHeader(item: ProviderUsage, lang: Lang): VNode {
   const tip = canSubmenu
-    ? t(
-        lang,
-        "悬停或点击弹出趋势与详情 · 右键更多操作",
-        "Hover or click for trends & details · right-click for actions",
-      )
+    ? undefined
     : t(lang, "查看历史趋势与详情", "View history trends & details");
   return h(
     "Box",
@@ -1429,6 +1433,7 @@ function providerHeader(item: ProviderUsage, lang: Lang): VNode {
       item.name,
       providerHeaderContent(item, lang),
       tip,
+      true,
     ),
   );
 }
@@ -1770,15 +1775,17 @@ export function renderPanel(lang: Lang): VNode {
         t(lang, "AI 用量", "AI Usage"),
         null,
         [
-          iconButton("plus", openAddRelay, {
-            key: "add-relay",
-            label: t(lang, "添加中转站", "Add relay"),
-            tooltip: t(
-              lang,
-              `添加中转站 (${shortcutHint("N")})`,
-              `Add relay (${shortcutHint("N")})`,
-            ),
-          }),
+          canAddRelays
+            ? iconButton("plus", openAddRelay, {
+                key: "add-relay",
+                label: t(lang, "添加中转站", "Add relay"),
+                tooltip: t(
+                  lang,
+                  `添加中转站 (${shortcutHint("N")})`,
+                  `Add relay (${shortcutHint("N")})`,
+                ),
+              })
+            : null,
           iconButton("refresh", () => void refresh(), {
             key: "refresh-all",
             label: t(lang, "刷新", "Refresh"),
@@ -1875,7 +1882,7 @@ export function renderPanel(lang: Lang): VNode {
     {
       shortcuts: {
         "CmdOrCtrl+R": () => void refresh(),
-        "CmdOrCtrl+N": openAddRelay,
+        ...(canAddRelays ? { "CmdOrCtrl+N": openAddRelay } : {}),
       },
     },
   );
@@ -2140,7 +2147,9 @@ export function trayView(lang: Lang) {
       })
       .join("\n"),
     menu: [
-      { label: t(lang, "添加中转站", "Add relay"), onClick: openAddRelay },
+      ...(canAddRelays
+        ? [{ label: t(lang, "添加中转站", "Add relay"), onClick: openAddRelay }]
+        : []),
       {
         label: t(lang, "显示余额（剩余）", "Show remaining balance"),
         checked: isRemainingMode(),
@@ -2174,7 +2183,8 @@ export function notchView(lang: Lang) {
   const textTone = tone === "accent" ? "text" : toneToken(tone);
 
   let expanded: VNode | undefined;
-  if ($metrix.outputs?.().notch === "expanded") {
+  const notchDemand = $metrix.outputs?.()?.notch;
+  if (notchDemand === "expanded" || notchDemand === undefined) {
     const shownPairs = pairs.slice(0, first && isTrendable(first.window) ? 3 : 4);
     const balanceItems = fresh
       .filter((item) => !item.windows.length && summaryExtra(item))
@@ -2280,7 +2290,7 @@ export function notchView(lang: Lang) {
   const trailingText = first
     ? pct(shownPct(first.window.used))
     : balanceItem
-      ? extraValue(summaryExtra(balanceItem)!)
+      ? compactTrayBalance(extraValue(summaryExtra(balanceItem)!))
       : null;
 
   return {
@@ -2310,8 +2320,14 @@ function widgetColor(item: ProviderUsage, used: number): WidgetColor {
 }
 
 function widgetForecastLine({ item, window }: WindowPair, lang: Lang): VNode | null {
-  if (stale(item))
-    return wText(t(lang, "未更新", "Not updated"), { fontSize: 11, color: "warning" });
+  if (stale(item)) {
+    return wText(
+      item.updatedAt
+        ? t(lang, `未更新 · ${clock(item.updatedAt)}`, `Not updated · ${clock(item.updatedAt)}`)
+        : t(lang, "未更新", "Not updated"),
+      { fontSize: 11, color: "warning" },
+    );
+  }
   const fc = forecastWindow(item.id, window);
   if (window.used >= 100) {
     return wText(
@@ -2526,6 +2542,11 @@ function widget(lang: Lang, family: Family): VNode {
         ? wText(modeWord(lang), { fontSize: 10, color: "secondary" })
         : null;
 
+  const windowsStaleNote =
+    win && failed && family !== "small"
+      ? wText(t(lang, "部分未更新", "Some not updated"), { fontSize: 10, color: "warning" })
+      : null;
+
   const header = wHeader(
     MARK,
     t(lang, "AI 用量", "AI Usage"),
@@ -2598,6 +2619,7 @@ function widget(lang: Lang, family: Family): VNode {
       "Column",
       { gap: 10 },
       header,
+      windowsStaleNote,
       h("Spacer"),
       h(
         "Grid",
@@ -2658,6 +2680,7 @@ function widget(lang: Lang, family: Family): VNode {
       "Column",
       { gap: 5 },
       header,
+      windowsStaleNote,
       h("Divider"),
       h(
         "Grid",
@@ -2678,6 +2701,7 @@ function widget(lang: Lang, family: Family): VNode {
     "Column",
     { gap: 7 },
     header,
+    windowsStaleNote,
     h("Divider"),
     h(
       "Row",

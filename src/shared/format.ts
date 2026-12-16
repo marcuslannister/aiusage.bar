@@ -1,4 +1,3 @@
-import prettyBytes from "pretty-bytes";
 import { t, type Lang } from "./lang.ts";
 
 export interface ZonedParts {
@@ -89,11 +88,6 @@ export function ago(ts: number, lang: Lang): string {
     : `${value} ${en} ${later ? "from now" : "ago"}`;
 }
 
-export function bytes(value: unknown): string {
-  const size = Number(value);
-  return prettyBytes(Number.isFinite(size) ? size : 0);
-}
-
 export function num(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -105,6 +99,21 @@ export function percent(used: unknown, limit: unknown): number {
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatDate(ts: number): string {
+  const p = zonedParts(ts);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+
+export function formatDateTime(ts: number, lang: Lang): string {
+  const p = zonedParts(ts);
+  const hm = `${p.hour}:${p.minute}`;
+  return t(
+    lang,
+    `${p.year}年${p.month}月${p.day}日 ${hm}`,
+    `${MONTHS[Math.max(0, p.month - 1)]} ${p.day}, ${p.year} ${hm}`,
+  );
+}
 
 // Absolute time for views that are not redrawn as time passes: "14:32" today,
 // otherwise with the date.

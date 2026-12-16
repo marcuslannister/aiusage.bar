@@ -11,7 +11,7 @@ pnpm build
 
 - Use the Node.js and pnpm versions declared in `package.json`. The build writes the importable bundle to `dist/aiusage.bar`.
 - Run the output in Metrix.Bar. Validate `dist/aiusage.bar` with the host before publishing. Track the rebuilt `.bar` in this project's Git repository with its source.
-- Keep development and runtime dependencies local to this project (`pretty-bytes` via version-pinned `https://esm.sh/` in the Worker). Keep credentials and development output out of Git.
+- Keep development tooling local to this project; the Worker has no external npm runtime dependencies. Keep credentials and development output out of Git.
 
 ## Conventions
 
@@ -20,7 +20,7 @@ pnpm build
 - Set `homepage` in both `manifest.ts` (rendered into `dist/aiusage.bar`) and `package.json` to `https://github.com/miantiao-me/aiusage.bar`, and keep the GitHub repository Website URL set to `https://metrix.bar`.
 - For README preview screenshots in `docs/`, prioritize supported visible UI surfaces (panel, notch, large widget, and other visible UI such as `tray.content`), ordered by rendered area (`width × height`) descending. Render 2x lossless WebP images from isolated mock fixtures in both English and Simplified Chinese, using `<picture>` light/dark sources for theme-aware surfaces and a single dark image for `notch`.
 - Keep the dashboard ID, settings keys, and stored data compatible with existing installs. See [DESIGN.md](DESIGN.md) for expected behavior.
-- License project code under Apache-2.0 and retain third-party notices.
+- License project code under Apache-2.0.
 
 ## Provider & Relay Endpoints
 

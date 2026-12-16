@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
   fetchRelay,
+  loadRelay,
   loadRelayConfigs,
   parseGenericPayload,
   parseNewApiBody,
@@ -327,4 +328,93 @@ test("disables the relay refresh button in flight and masks echoed secrets in er
   assert.equal(refreshButton().props?.disabled, false);
   assert.match(text(renderPanel("en")), /Rejected/);
   assert.doesNotMatch(JSON.stringify(renderPanel("en")), /fixture-token/);
+});
+
+test("localizes relay errors in English without Chinese text and isolates concurrent refresh vs refreshRelay", async () => {
+  const CJK = /[\u4e00-\u9fff]/;
+  const { secrets } = host();
+  const relay = baseRelay();
+
+  const missingKey = await loadRelay(relay, "", "en");
+  assert.equal(missingKey.status, "error");
+  assert.doesNotMatch(missingKey.error ?? "", CJK);
+
+  const badUrl = await loadRelay(baseRelay({ baseUrl: "ftp://bad.example" }), "sk-test", "en");
+  assert.doesNotMatch(badUrl.error ?? "", CJK);
+
+  assert.throws(
+    () => parseSub2Api(relay, { isValid: false }, "en"),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.doesNotMatch(err.message, CJK);
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      parseNewApiBody(relay, { success: true, data: { quota: 100, status: 2 } }, undefined, "en"),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.doesNotMatch(err.message, CJK);
+      return true;
+    },
+  );
+  assert.throws(
+    () => parseOpenRouterPayload(relay, {}, undefined, "en"),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.doesNotMatch(err.message, CJK);
+      return true;
+    },
+  );
+  assert.throws(
+    () => parseGenericPayload(relay, { is_active: false }, "en"),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.doesNotMatch(err.message, CJK);
+      return true;
+    },
+  );
+
+  // Concurrent refresh() (slow, stale $10) must not overwrite a newer refreshRelay() ($99).
+  const state = await import("../src/state.ts");
+  state.resetRelayStateForTest([relay]);
+  secrets.set("relayTokens", JSON.stringify({ [relay.id]: "sk-race" }));
+  Object.assign($metrix, {
+    platform: "linux",
+    readFile: async () => {
+      throw new Error("ENOENT");
+    },
+    readCredential: undefined,
+  });
+
+  let callCount = 0;
+  let releaseSlowRefresh!: (res: Response) => void;
+  const slowStarted = new Promise<void>((resolve) => {
+    globalThis.fetch = async (input) => {
+      const url = requestURL(input);
+      if (url.includes("relay.example.com")) {
+        callCount++;
+        if (callCount === 1) {
+          resolve();
+          return new Promise<Response>((res) => {
+            releaseSlowRefresh = res;
+          });
+        }
+        return Response.json({ isValid: true, remaining: 99, unit: "USD" });
+      }
+      return new Response(null, { status: 404 });
+    };
+  });
+
+  const allRefresh = state.refresh();
+  await slowStarted;
+  await state.refreshRelay(relay.id);
+  const afterRelay = state.items.find((item) => item.id === `relay:${relay.id}`);
+  assert.equal(afterRelay?.extras?.[0]?.value, "$99.00");
+
+  releaseSlowRefresh(Response.json({ isValid: true, remaining: 10, unit: "USD" }));
+  await allRefresh;
+  const afterAll = state.items.find((item) => item.id === `relay:${relay.id}`);
+  assert.equal(afterAll?.extras?.[0]?.value, "$99.00");
 });

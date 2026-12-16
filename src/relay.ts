@@ -1,4 +1,14 @@
-import { errorText, fetchWithTimeout, readJSON, writeJSON } from "./shared/kit.ts";
+import {
+  currentLang,
+  errorText,
+  fetchWithTimeout,
+  formatDate,
+  readJSON,
+  sanitizeErrorText,
+  t,
+  writeJSON,
+  type Lang,
+} from "./shared/kit.ts";
 import {
   DAY,
   HOUR,
@@ -122,11 +132,7 @@ export function formatAmount(value: number, unit = "USD"): string {
 }
 
 function formatDateShort(ts: number): string {
-  const d = new Date(ts);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+  return formatDate(ts);
 }
 
 function parseWindowSpan(raw: string): number | undefined {
@@ -273,7 +279,10 @@ export function readRelayTokens(): Record<string, string> {
   }
 }
 
-export async function writeRelayTokens(tokens: Record<string, string>): Promise<void> {
+export async function writeRelayTokens(
+  tokens: Record<string, string>,
+  lang: Lang = currentLang(),
+): Promise<void> {
   const clean: Record<string, string> = {};
   for (const [k, v] of Object.entries(tokens)) {
     const trimmed = v.trim();
@@ -287,10 +296,22 @@ export async function writeRelayTokens(tokens: Record<string, string>): Promise<
   }
   const encoded = JSON.stringify(clean);
   if (new TextEncoder().encode(encoded).byteLength > MAX_SECRET_BYTES) {
-    throw new RangeError("中转站密钥总大小超出系统钥匙串上限（2560 字节）");
+    throw new RangeError(
+      t(
+        lang,
+        "中转站密钥总大小超出系统钥匙串上限（2560 字节）",
+        "Relay keys exceed the system keychain limit (2560 bytes)",
+      ),
+    );
   }
   if (typeof $metrix.setSecret !== "function") {
-    throw new Error("当前 Metrix.Bar 版本不支持保存密钥");
+    throw new Error(
+      t(
+        lang,
+        "当前 Metrix.Bar 版本不支持保存密钥",
+        "This Metrix.Bar version does not support saving secrets",
+      ),
+    );
   }
   await $metrix.setSecret(RELAY_TOKENS_SECRET, encoded);
 }
@@ -299,6 +320,7 @@ async function queryJson(
   baseUrl: string,
   path: string,
   headers: Record<string, string>,
+  lang: Lang,
   timeoutMs = 12_000,
 ): Promise<Record<string, unknown>> {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
@@ -323,21 +345,35 @@ async function queryJson(
       (typeof errObj === "object" ? readText(errObj?.message) : readText(errObj)) ??
       readText(json?.message) ??
       readText(json?.detail);
-    throw new Error(message ? `HTTP ${response.status}：${message}` : `HTTP ${response.status}`);
+    throw new Error(
+      message
+        ? t(lang, `HTTP ${response.status}：${message}`, `HTTP ${response.status}: ${message}`)
+        : `HTTP ${response.status}`,
+    );
   }
   if (!json) {
-    throw new Error("接口未返回有效 JSON，请检查地址与路径");
+    throw new Error(
+      t(
+        lang,
+        "接口未返回有效 JSON，请检查地址与路径",
+        "Endpoint did not return valid JSON. Check the URL and path.",
+      ),
+    );
   }
   return json;
 }
 
-export function parseSub2Api(relay: RelayConfig, json: Record<string, unknown>): ProviderUsage {
+export function parseSub2Api(
+  relay: RelayConfig,
+  json: Record<string, unknown>,
+  lang: Lang = currentLang(),
+): ProviderUsage {
   if (json.error || json.isValid === false) {
     const errObj = json.error as Record<string, unknown> | string | undefined;
     const msg =
       (typeof errObj === "object" ? readText(errObj?.message) : readText(errObj)) ??
       readText(json.message) ??
-      "API Key 无效或查询失败";
+      t(lang, "API Key 无效或查询失败", "Invalid API key or request failed");
     throw new Error(msg);
   }
 
@@ -495,7 +531,9 @@ export function parseSub2Api(relay: RelayConfig, json: Record<string, unknown>):
 
   // 4. Wallet balance mode
   const remaining = asNumber(json.remaining ?? json.balance);
-  if (remaining === undefined) throw new Error("sub2api 未返回余额数据");
+  if (remaining === undefined) {
+    throw new Error(t(lang, "sub2api 未返回余额数据", "sub2api returned no balance data"));
+  }
   if (plan === "钱包余额") plan = undefined;
   extras.push({
     id: "balance",
@@ -510,7 +548,8 @@ export function parseSub2Api(relay: RelayConfig, json: Record<string, unknown>):
 function parseNewApiSubscriptionPayload(
   relay: RelayConfig,
   json: Record<string, unknown>,
-  usedUsd?: number,
+  usedUsd: number | undefined,
+  lang: Lang,
 ): ProviderUsage {
   const errObj = json.error as Record<string, unknown> | string | undefined;
   const err =
@@ -522,7 +561,9 @@ function parseNewApiSubscriptionPayload(
     asNumber(json.hard_limit_usd) ??
     asNumber(json.soft_limit_usd) ??
     asNumber(json.system_hard_limit_usd);
-  if (total === undefined) throw new Error("未返回订阅额度");
+  if (total === undefined) {
+    throw new Error(t(lang, "未返回订阅额度", "No subscription quota returned"));
+  }
 
   const windows: Window[] = [];
   const extras: ExtraMetric[] = [];
@@ -591,14 +632,15 @@ export function parseNewApiBody(
   relay: RelayConfig,
   json: Record<string, unknown>,
   subscriptionUsedUsd?: number,
+  lang: Lang = currentLang(),
 ): ProviderUsage {
   if (isNewApiSubscriptionShape(json)) {
-    return parseNewApiSubscriptionPayload(relay, json, subscriptionUsedUsd);
+    return parseNewApiSubscriptionPayload(relay, json, subscriptionUsedUsd, lang);
   }
 
   const ok = json.success === true || json.code === true;
   if (!ok) {
-    throw new Error(readText(json.message) ?? "查询失败");
+    throw new Error(readText(json.message) ?? t(lang, "查询失败", "Request failed"));
   }
   const data = (json.data ?? {}) as Record<string, unknown>;
   const windows: Window[] = [];
@@ -695,11 +737,11 @@ export function parseNewApiBody(
   const quota = asNumber(data.quota);
   const usedQuota = asNumber(data.used_quota);
   if (quota === undefined && usedQuota === undefined) {
-    throw new Error("未返回账户额度信息");
+    throw new Error(t(lang, "未返回账户额度信息", "No account quota returned"));
   }
   const statusOk = data.status === undefined || data.status === null || data.status === 1;
   if (!statusOk) {
-    throw new Error("账户已被禁用");
+    throw new Error(t(lang, "账户已被禁用", "Account is disabled"));
   }
   const group = readText(data.group);
   const plan = group && group.toLowerCase() !== "default" ? group : undefined;
@@ -729,15 +771,16 @@ export function parseOpenRouterPayload(
   relay: RelayConfig,
   json: Record<string, unknown>,
   creditsJson?: Record<string, unknown>,
+  lang: Lang = currentLang(),
 ): ProviderUsage {
   if (json.error) {
     const errObj = json.error as Record<string, unknown> | string;
     const msg = typeof errObj === "object" ? readText(errObj.message) : readText(errObj);
-    throw new Error(msg ?? "OpenRouter 查询失败");
+    throw new Error(msg ?? t(lang, "OpenRouter 查询失败", "OpenRouter request failed"));
   }
   const data = json.data as Record<string, unknown> | undefined;
   if (!data || typeof data !== "object") {
-    throw new Error("OpenRouter 未返回有效数据");
+    throw new Error(t(lang, "OpenRouter 未返回有效数据", "OpenRouter returned no valid data"));
   }
 
   const windows: Window[] = [];
@@ -849,10 +892,11 @@ export function parseOpenRouterPayload(
 export function parseGenericPayload(
   relay: RelayConfig,
   json: Record<string, unknown>,
+  lang: Lang = currentLang(),
 ): ProviderUsage {
   const isValid = json.is_active ?? json.isValid ?? true;
   if (isValid === false) {
-    throw new Error(readText(json.message) ?? "API Key 无效");
+    throw new Error(readText(json.message) ?? t(lang, "API Key 无效", "Invalid API key"));
   }
   const quota = (json.quota && typeof json.quota === "object" ? json.quota : {}) as Record<
     string,
@@ -904,7 +948,7 @@ export function parseGenericPayload(
     });
   }
   if (!windows.length && !extras.length) {
-    throw new Error("未解析到余额或额度字段");
+    throw new Error(t(lang, "未解析到余额或额度字段", "No balance or quota fields found"));
   }
   return buildRelayUsage(relay, {
     plan: readText(json.planName),
@@ -934,9 +978,10 @@ function buildRelayUsage(
 async function fetchNewApiSubscriptionUsage(
   baseUrl: string,
   headers: Record<string, string>,
+  lang: Lang,
 ): Promise<number | undefined> {
   try {
-    const usageJson = await queryJson(baseUrl, "/dashboard/billing/usage", headers, 10_000);
+    const usageJson = await queryJson(baseUrl, "/dashboard/billing/usage", headers, lang, 10_000);
     const totalUsage = asNumber(usageJson.total_usage);
     return totalUsage !== undefined ? totalUsage / 100 : undefined;
   } catch {
@@ -944,12 +989,16 @@ async function fetchNewApiSubscriptionUsage(
   }
 }
 
-export async function fetchRelay(relay: RelayConfig, token: string): Promise<ProviderUsage> {
+export async function fetchRelay(
+  relay: RelayConfig,
+  token: string,
+  lang: Lang = currentLang(),
+): Promise<ProviderUsage> {
   const cleanToken = token.trim();
-  if (!cleanToken) throw new Error("未配置 API Key");
+  if (!cleanToken) throw new Error(t(lang, "未配置 API Key", "API key not configured"));
 
   const parsed = normalizeRelayUrl(relay.baseUrl, relay.type);
-  if (!parsed) throw new Error("中转站地址无效");
+  if (!parsed) throw new Error(t(lang, "中转站地址无效", "Invalid relay URL"));
   const path = normalizeRelayPath(relay.path, relay.type);
 
   const headers: Record<string, string> = {
@@ -965,16 +1014,16 @@ export async function fetchRelay(relay: RelayConfig, token: string): Promise<Pro
   delete subHeaders["New-Api-User"];
 
   try {
-    const json = await queryJson(parsed.baseUrl, path, headers);
+    const json = await queryJson(parsed.baseUrl, path, headers, lang);
     switch (relay.type) {
       case "sub2api":
-        return parseSub2Api(relay, json);
+        return parseSub2Api(relay, json, lang);
       case "newapi": {
         if (isNewApiSubscriptionShape(json)) {
-          const usedUsd = await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders);
-          return parseNewApiBody(relay, json, usedUsd);
+          const usedUsd = await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders, lang);
+          return parseNewApiBody(relay, json, usedUsd, lang);
         }
-        return parseNewApiBody(relay, json);
+        return parseNewApiBody(relay, json, undefined, lang);
       }
       case "openrouter": {
         const data = (json.data ?? {}) as Record<string, unknown>;
@@ -986,15 +1035,15 @@ export async function fetchRelay(relay: RelayConfig, token: string): Promise<Pro
           data.limit_remaining == null
         ) {
           try {
-            creditsJson = await queryJson(parsed.baseUrl, "/api/v1/credits", headers, 8_000);
+            creditsJson = await queryJson(parsed.baseUrl, "/api/v1/credits", headers, lang, 8_000);
           } catch {
             // Standard OpenRouter API keys do not have access to /credits.
           }
         }
-        return parseOpenRouterPayload(relay, json, creditsJson);
+        return parseOpenRouterPayload(relay, json, creditsJson, lang);
       }
       case "generic":
-        return parseGenericPayload(relay, json);
+        return parseGenericPayload(relay, json, lang);
     }
   } catch (firstError) {
     if (relay.type === "newapi" && path !== "/dashboard/billing/subscription") {
@@ -1003,9 +1052,10 @@ export async function fetchRelay(relay: RelayConfig, token: string): Promise<Pro
           parsed.baseUrl,
           "/dashboard/billing/subscription",
           subHeaders,
+          lang,
         );
-        const usedUsd = await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders);
-        return parseNewApiBody(relay, subJson, usedUsd);
+        const usedUsd = await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders, lang);
+        return parseNewApiBody(relay, subJson, usedUsd, lang);
       } catch {
         // Keep the error from the configured path so it matches the user's setup.
       }
@@ -1014,9 +1064,13 @@ export async function fetchRelay(relay: RelayConfig, token: string): Promise<Pro
   }
 }
 
-export async function loadRelay(relay: RelayConfig, token: string): Promise<ProviderUsage> {
+export async function loadRelay(
+  relay: RelayConfig,
+  token: string,
+  lang: Lang = currentLang(),
+): Promise<ProviderUsage> {
   try {
-    return await fetchRelay(relay, token);
+    return await fetchRelay(relay, token, lang);
   } catch (error) {
     return {
       id: relayProviderId(relay.id),
@@ -1027,7 +1081,7 @@ export async function loadRelay(relay: RelayConfig, token: string): Promise<Prov
       relayId: relay.id,
       relayType: relay.type,
       windows: [],
-      error: token ? errorText(error).replaceAll(token, "•••") : errorText(error),
+      error: sanitizeErrorText(errorText(error), token ? [token] : []),
     };
   }
 }

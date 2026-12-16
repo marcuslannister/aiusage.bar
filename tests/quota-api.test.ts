@@ -189,3 +189,53 @@ test("skips macOS Keychain lookup on non-darwin platforms", async () => {
     Object.assign($metrix, { platform: prevPlatform });
   }
 });
+
+test("localizes built-in provider errors in English with no Chinese text and redacts echoed tokens", async () => {
+  const CJK = /[\u4e00-\u9fff]/;
+
+  // Missing / invalid credentials across providers in English mode produce zero Chinese text.
+  Object.assign($metrix, {
+    platform: "linux",
+    secret: () => "",
+    readFile: async () => {
+      throw new Error("ENOENT");
+    },
+    readCredential: undefined,
+  });
+  for (const id of ["claude", "codex", "gemini", "grok"] as const) {
+    const res = await loadProvider(id, {}, "en");
+    assert.equal(res.status, "missing");
+    assert.doesNotMatch(res.error ?? "", CJK);
+    assert.doesNotMatch(res.hint ?? "", CJK);
+  }
+
+  // Rate-limited and empty responses stay English and redact tokens echoed in HTTP error bodies.
+  const leakedToken = "sk-ant-oat01-super-secret-value";
+  Object.assign($metrix, {
+    secret: (name: string) => (name === "claude" ? leakedToken : ""),
+  });
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: `Rejected Bearer ${leakedToken} and {"access_token":"jwt-secret-999"}`,
+      }),
+      { status: 500 },
+    );
+  const failed = await loadProvider("claude", {}, "en");
+  assert.equal(failed.status, "error");
+  assert.doesNotMatch(failed.error ?? "", CJK);
+  assert.doesNotMatch(failed.error ?? "", /sk-ant-oat01-super-secret-value/);
+  assert.doesNotMatch(failed.error ?? "", /jwt-secret-999/);
+  assert.match(failed.error ?? "", /HTTP 500/);
+
+  globalThis.fetch = async () => new Response("slow down", { status: 429 });
+  const limited = await loadProvider("claude", {}, "en");
+  assert.equal(limited.status, "error");
+  assert.doesNotMatch(limited.error ?? "", CJK);
+  assert.match(limited.error ?? "", /rate limit/i);
+
+  globalThis.fetch = async () => Response.json({});
+  const empty = await loadProvider("claude", {}, "en");
+  assert.equal(empty.status, "error");
+  assert.doesNotMatch(empty.error ?? "", CJK);
+});
