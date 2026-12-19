@@ -640,6 +640,23 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   vi.restoreAllMocks();
 });
 
+test("shows the Claude sign-in messages in the panel language", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "error",
+      error: "令牌已过期，使用一次 Claude Code 即可续期",
+      windows: [],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(renderPanel("en")), /Token expired\. Use Claude Code to renew it\./);
+  assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
+});
+
 test("keeps a non-resetting full quota ahead of forecasts and bounds all widget meters", async () => {
   state.resetRelayStateForTest([
     {
