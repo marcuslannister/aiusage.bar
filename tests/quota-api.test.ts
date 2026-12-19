@@ -221,7 +221,7 @@ function claudeHost(file: string, keychain: (account: string) => string) {
 test("never renews with the Keychain refresh token that replaced an expired file", async () => {
   const log = claudeHost(oauth("file-401", 1), () => oauth("keychain-401", Date.now() + 3_600_000));
   log.rejected = "keychain-401";
-  const usage = await loadProvider("claude");
+  const usage = await loadProvider("claude", {}, "zh");
   assert.equal(usage.error, SIGN_IN_AGAIN);
   assert.deepEqual(log.requests, ["Bearer keychain-401"]);
 });
@@ -252,7 +252,7 @@ for (const [name, keychain, message] of [
   test(`reports what to do when an old file is refused and Claude Code ${name}`, async () => {
     const log = claudeHost(oauth(`stale ${name}`, 1), () => keychain);
     log.renewalStatus = 400;
-    const usage = await loadProvider("claude");
+    const usage = await loadProvider("claude", {}, "zh");
     assert.equal(usage.error, message);
     assert.deepEqual(log.requests, [`renew stale ${name}-refresh`]);
   });
@@ -264,7 +264,7 @@ for (const [name, keychain, message] of [
         throw new Error("ENOENT");
       },
     });
-    const usage = await loadProvider("claude");
+    const usage = await loadProvider("claude", {}, "zh");
     assert.equal(usage.error, message);
     assert.deepEqual(log.requests, []);
   });
@@ -273,7 +273,7 @@ for (const [name, keychain, message] of [
 test("reports what to do when the credentials file is empty and the Keychain token expired", async () => {
   const empty = JSON.stringify({ claudeAiOauth: { accessToken: "", expiresAt: 0 } });
   const log = claudeHost(empty, () => expired("kc-refresh"));
-  const usage = await loadProvider("claude");
+  const usage = await loadProvider("claude", {}, "zh");
   assert.equal(usage.error, USE_CLAUDE_CODE);
   assert.deepEqual(log.requests, []);
 });
@@ -463,4 +463,54 @@ test("skips macOS Keychain lookup on non-darwin platforms", async () => {
   } finally {
     Object.assign($metrix, { platform: prevPlatform });
   }
+});
+
+test("localizes built-in provider errors in English with no Chinese text and redacts echoed tokens", async () => {
+  const CJK = /[\u4e00-\u9fff]/;
+
+  // Missing / invalid credentials across providers in English mode produce zero Chinese text.
+  Object.assign($metrix, {
+    platform: "linux",
+    secret: () => "",
+    readFile: async () => {
+      throw new Error("ENOENT");
+    },
+    readCredential: undefined,
+  });
+  for (const id of ["claude", "codex", "gemini", "grok"] as const) {
+    const res = await loadProvider(id, {}, "en");
+    assert.equal(res.status, "missing");
+    assert.doesNotMatch(res.error ?? "", CJK);
+    assert.doesNotMatch(res.hint ?? "", CJK);
+  }
+
+  // Rate-limited and empty responses stay English and redact tokens echoed in HTTP error bodies.
+  const leakedToken = "sk-ant-oat01-super-secret-value";
+  Object.assign($metrix, {
+    secret: (name: string) => (name === "claude" ? leakedToken : ""),
+  });
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: `Rejected Bearer ${leakedToken} and {"access_token":"jwt-secret-999"}`,
+      }),
+      { status: 500 },
+    );
+  const failed = await loadProvider("claude", {}, "en");
+  assert.equal(failed.status, "error");
+  assert.doesNotMatch(failed.error ?? "", CJK);
+  assert.doesNotMatch(failed.error ?? "", /sk-ant-oat01-super-secret-value/);
+  assert.doesNotMatch(failed.error ?? "", /jwt-secret-999/);
+  assert.match(failed.error ?? "", /HTTP 500/);
+
+  globalThis.fetch = async () => new Response("slow down", { status: 429 });
+  const limited = await loadProvider("claude", {}, "en");
+  assert.equal(limited.status, "error");
+  assert.doesNotMatch(limited.error ?? "", CJK);
+  assert.match(limited.error ?? "", /rate limit/i);
+
+  globalThis.fetch = async () => Response.json({});
+  const empty = await loadProvider("claude", {}, "en");
+  assert.equal(empty.status, "error");
+  assert.doesNotMatch(empty.error ?? "", CJK);
 });

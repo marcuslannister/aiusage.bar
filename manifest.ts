@@ -10,8 +10,8 @@ const mark = iconDataUri(
 const manifest: BarManifest = {
   id: "aiusage",
   title: "AI Usage",
-  version: "0.3.0",
-  minAppVersion: "0.4.0",
+  version: "0.4.1",
+  minAppVersion: "0.4.7",
   description:
     "Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view.",
   locales: {
@@ -24,10 +24,12 @@ const manifest: BarManifest = {
   icon: mark,
   category: "ai",
   refresh: "5m",
-  material: "glass",
+  material: "solid",
   openMode: "flyout",
+  windowStyle: "standard",
   widget: true,
   notch: true,
+  pauseOnBattery: true,
   homepage: "https://github.com/miantiao-me/aiusage.bar",
   license: "Apache-2.0",
   permissions: {
@@ -174,7 +176,6 @@ const manifest: BarManifest = {
     "localStorage",
     "notification",
     "match-media",
-    "auth",
     "sqlite",
   ],
   docs: `AI Usage

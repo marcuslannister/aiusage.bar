@@ -1,3 +1,26 @@
+const inflight = new Set<AbortController>();
+
+export function abortInflightRequests(): void {
+  for (const controller of inflight) controller.abort();
+  inflight.clear();
+}
+
+export function sanitizeErrorText(text: string, secrets: readonly string[] = []): string {
+  let clean = text;
+  for (const secret of secrets) {
+    const trimmed = secret.trim();
+    if (trimmed.length >= 4) clean = clean.replaceAll(trimmed, "•••");
+  }
+  return clean
+    .replace(/\bBearer\s+[^\s"',;)]+/gi, "Bearer •••")
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "•••")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "•••")
+    .replace(
+      /(\\"|")((?:(?:access|refresh|id|api)[_-]?token|api[_-]?key|secret|authorization))(\\"|")\s*:\s*(\\"|")[^"\\]+(\\"|")/gi,
+      "$1$2$3:$4•••$5",
+    );
+}
+
 export async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
@@ -5,12 +28,13 @@ export async function fetchWithTimeout(
 ): Promise<Response> {
   init.signal?.throwIfAborted();
   const controller = new AbortController();
+  inflight.add(controller);
   const abort = () => controller.abort(init.signal?.reason);
   init.signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
-    // 正文读取也计入超时，避免收到响应头后仍无限等待。
+    // Read the body inside the timeout window so stalled streams cannot hang forever.
     const body = await response.arrayBuffer();
     return new Response(body.byteLength ? body : null, {
       status: response.status,
@@ -19,6 +43,7 @@ export async function fetchWithTimeout(
     });
   } finally {
     clearTimeout(timer);
+    inflight.delete(controller);
     init.signal?.removeEventListener("abort", abort);
   }
 }

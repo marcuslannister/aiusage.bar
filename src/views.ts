@@ -1,12 +1,32 @@
+import {
+  USAGE_URLS,
+  type BuiltinProviderId,
+  type ExtraMetric,
+  type ProviderUsage,
+  type RelayType,
+  type Window,
+} from "./api.ts";
+import {
+  normalizeRelayPath,
+  normalizeRelayUrl,
+  OPENROUTER_DEFAULT_BASE_URL,
+  RELAY_META,
+  RELAY_TYPES,
+} from "./relay.ts";
 import { brandSvg, type BrandId } from "./shared/brands.ts";
 import {
+  actionButton,
+  clock,
   divider,
+  formatDateTime,
   freshness,
   h,
   Icon,
   iconButton,
   iconSvg,
   panel,
+  prefersDark,
+  segments,
   t,
   T,
   toneToken,
@@ -20,33 +40,17 @@ import {
   type Tone,
   type VNode,
 } from "./shared/kit.ts";
+import { errorLabel } from "./shared/lang.ts";
 import {
-  wBar,
+  wIcon,
   wColor,
   wHeader,
   wNote,
-  wRing,
   wText,
   widgets,
   type Family,
   type WidgetColor,
 } from "./shared/widget.ts";
-import {
-  USAGE_URLS,
-  type BuiltinProviderId,
-  type ExtraMetric,
-  type ProviderUsage,
-  type RelayType,
-  type Window,
-} from "./api.ts";
-import { errorLabel } from "./shared/lang.ts";
-import {
-  normalizeRelayPath,
-  normalizeRelayUrl,
-  OPENROUTER_DEFAULT_BASE_URL,
-  RELAY_META,
-  RELAY_TYPES,
-} from "./relay.ts";
 import {
   activeNotchActivity,
   canAddRelays,
@@ -73,12 +77,14 @@ import {
   page,
   refresh,
   refreshRelay,
+  relayRefreshing,
   selectedWindows,
   selectProviderWindow,
   setRelayDraftType,
   sortByUrgency,
   submitRelayForm,
   toggleDisplayMode,
+  setDisplayMode,
   trayStyle,
   updatedAt,
   updateRelayDraft,
@@ -104,10 +110,9 @@ const RELAY_ICONS: Record<RelayType, IconName> = {
 
 const PANEL_WIDTH = 380;
 const SUBMENU_WIDTH = 356;
-const VISIBLE_WINDOWS = 3;
+const LOOK = { light: "white", dark: "vantablack" };
 const MARK = iconSvg("speed");
 const RELAY_MARK = iconSvg("relay");
-const WIDGET_BRAND = "#3b82f6";
 
 function isDarwin(): boolean {
   return !$metrix.platform || $metrix.platform === "darwin";
@@ -212,6 +217,12 @@ function relayHint(type: RelayType, lang: Lang): string {
   }
 }
 
+function providerColor(item: ProviderUsage): string {
+  if (item.id === "claude") return prefersDark() ? "#e79573" : "#c15f3c";
+  if (item.id === "gemini") return prefersDark() ? "#8ab4f8" : "#3574d4";
+  return prefersDark() ? "#ededed" : "#171717";
+}
+
 function providerIcon(item: ProviderUsage, size: number, muted = false): VNode {
   if (item.kind === "builtin") {
     const brand = BUILTIN_BRANDS[item.id as BuiltinProviderId];
@@ -219,7 +230,7 @@ function providerIcon(item: ProviderUsage, size: number, muted = false): VNode {
       svg: brandSvg(brand, "currentColor"),
       width: size,
       height: size,
-      ...(muted ? { textColor: "textMuted" } : {}),
+      textColor: muted ? "textMuted" : providerColor(item),
     });
   }
   const icon = RELAY_ICONS[item.relayType ?? "generic"];
@@ -537,69 +548,92 @@ function forecastSummary(item: ProviderUsage, window: Window, lang: Lang): Statu
   };
 }
 
-function verdict(lang: Lang): Status {
+function quotaSummary(lang: Lang, initialLoading: boolean): VNode {
   const fresh = currentItems();
-  const shownCount = connected().length;
-  const top = urgentPairs(fresh)[0];
-  if (top) {
-    const { item, window } = top;
-    const fc = forecastWindow(item.id, window);
-    const tone = level(window.used);
-    const urgent = isUrgentPace(item, window);
-
-    // When only one provider is connected and pace is healthy, show incremental
-    // pace/reset insight instead of echoing the first row verbatim.
-    if (shownCount === 1 && !urgent && tone === "accent") {
-      return forecastSummary(item, window, lang);
-    }
-
-    const nameText = truncateUnits(item.name, 8);
-    if (fc?.full) {
-      const winText = truncateUnits(windowLabel(window, lang), window.resetsAt ? 6 : 8);
-      return {
-        text: window.resetsAt
-          ? t(
-              lang,
-              `${nameText} ${winText} 已满 · ${compactTime(window.resetsAt)} 重置`,
-              `${nameText} ${winText} full · resets ${compactTime(window.resetsAt)}`,
-            )
-          : t(lang, `${nameText} ${winText} 已达上限`, `${nameText} ${winText} limit reached`),
-        tone: "danger",
-      };
-    }
-
-    const suffix =
-      fc?.runsOutAt && urgent
-        ? t(lang, ` · ${compactTime(fc.runsOutAt)} 用完`, ` · out ${compactTime(fc.runsOutAt)}`)
-        : urgent
-          ? t(lang, " · 偏快", " · ahead")
-          : "";
-    const winText = truncateUnits(windowLabel(window, lang), suffix ? 6.5 : 8);
-    const valueText = pct(shownPct(window.used));
-    return {
-      text: isRemainingMode()
-        ? `${nameText} ${winText} ${t(lang, "剩余", "has")} ${valueText}${lang === "en" ? " left" : ""}${suffix}`
-        : `${nameText} ${winText} ${t(lang, "已用", "at")} ${valueText}${suffix}`,
-      tone: tone === "accent" ? (suffix ? "warning" : "muted") : tone,
-    };
-  }
-
-  const balanceItem = fresh.find((item) => summaryExtra(item));
-  if (balanceItem) {
-    const extra = summaryExtra(balanceItem)!;
-    const nameText = truncateUnits(balanceItem.name, 9);
-    return {
-      text: `${nameText} ${extraLabel(extra, lang)} ${extraValue(extra)}`,
-      tone: "muted",
-    };
-  }
-
-  if (loading || items.some((item) => item.status === "loading")) {
-    return { text: t(lang, "正在读取用量…", "Reading usage…") };
-  }
-  return connected().some(hasMetrics)
-    ? { text: t(lang, "用量未更新", "Usage not updated"), tone: "warning" }
-    : { text: t(lang, "尚未连接任何服务", "No services connected") };
+  const pair = urgentPairs(fresh)[0];
+  const item = pair?.item ?? fresh.find((entry) => summaryExtra(entry));
+  const window = pair?.window;
+  const extra = item && !window ? summaryExtra(item) : undefined;
+  const fc = pair ? forecastWindow(pair.item.id, pair.window) : null;
+  const full = window && window.used >= 100;
+  const urgent = pair && isUrgentPace(pair.item, pair.window);
+  const label = window
+    ? full
+      ? t(lang, "已达到上限", "Limit reached")
+      : fc?.runsOutAt
+        ? t(lang, "最早可能用尽", "First projected to run out")
+        : isRemainingMode()
+          ? t(lang, "剩余额度最低", "Least quota left")
+          : t(lang, "用量最高", "Highest usage")
+    : extra
+      ? extraLabel(extra, lang)
+      : t(lang, "用量概览", "Usage overview");
+  const value = window ? pct(shownPct(window.used)) : extra ? extraValue(extra) : "";
+  const detail = window
+    ? [
+        windowLabel(window, lang),
+        urgent && !full ? t(lang, "用量偏快", "Ahead of pace") : "",
+        fc?.runsOutAt
+          ? t(lang, `预计 ${compactTime(fc.runsOutAt)} 用完`, `Out at ${compactTime(fc.runsOutAt)}`)
+          : window.resetsAt
+            ? t(
+                lang,
+                `${compactTime(window.resetsAt)} 重置`,
+                `Resets ${compactTime(window.resetsAt)}`,
+              )
+            : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : item && subLabelOf(item, lang);
+  const tone =
+    full || (window && window.used >= 90)
+      ? "danger"
+      : urgent || (window && window.used >= 75)
+        ? "warning"
+        : "muted";
+  return h(
+    "Row",
+    { key: "quota-summary", tw: "items-center px-4 gap-3 h-[106px] shrink-0 min-w-0" },
+    h(
+      "Column",
+      { tw: "flex-1 min-w-0 gap-1" },
+      T(label, { tw: "text-[11px] font-medium text-textMuted truncate" }),
+      item
+        ? h(
+            "Row",
+            { tw: "items-center gap-2 min-w-0" },
+            T(item.name, { tw: "text-[24px] font-semibold truncate min-w-0" }),
+            T(value, {
+              tw: `font-mono font-semibold shrink-0 max-w-[170px] truncate ${value.length > 7 ? "text-[17px]" : "text-[24px]"}`,
+            }),
+            window ? T(modeWord(lang), { tw: "shrink-0 text-[11px] text-textMuted" }) : null,
+          )
+        : T(
+            initialLoading
+              ? t(lang, "正在读取用量…", "Reading usage…")
+              : t(lang, "用量未更新", "Usage not updated"),
+            { tw: "text-[18px] font-semibold truncate" },
+          ),
+      detail
+        ? h(
+            "Row",
+            { tw: "items-center gap-1.5 min-w-0" },
+            h("Box", {
+              width: 6,
+              height: 6,
+              radius: 3,
+              background: toneToken(tone),
+              tw: "shrink-0",
+            }),
+            T(detail, {
+              tw: "text-[11px] text-textMuted truncate flex-1 min-w-0 tabular-nums",
+            }),
+          )
+        : null,
+    ),
+    item ? providerIcon(item, 36) : null,
+  );
 }
 
 function windowTooltip(item: ProviderUsage, window: Window, lang: Lang): string | undefined {
@@ -641,12 +675,38 @@ function windowTooltip(item: ProviderUsage, window: Window, lang: Lang): string 
     parts.push(
       t(
         lang,
-        `重置时间：${new Date(window.resetsAt).toLocaleString()}`,
-        `Resets: ${new Date(window.resetsAt).toLocaleString()}`,
+        `重置时间：${formatDateTime(window.resetsAt, lang)}`,
+        `Resets: ${formatDateTime(window.resetsAt, lang)}`,
       ),
     );
   }
   return parts.length ? parts.join(" · ") : undefined;
+}
+
+function quotaRow(item: ProviderUsage, window: Window, lang: Lang): VNode {
+  const tone = stale(item)
+    ? "muted"
+    : isUrgentPace(item, window) && window.used < 90
+      ? "warning"
+      : level(window.used);
+  const value = shownPct(window.used);
+  const time = window.resetsAt ? compactTime(window.resetsAt) : "—";
+  const label = window.name ? shortWindowLabel(window, lang) : windowLabel(window, lang);
+  return h(
+    "Row",
+    {
+      tw: "h-[26px] items-center gap-2 px-4 min-w-0",
+      tooltip: [windowLabel(window, lang), windowTooltip(item, window, lang)]
+        .filter(Boolean)
+        .join(" · "),
+    },
+    T(label, { tw: "w-[62px] shrink-0 text-[11px] truncate" }),
+    h("Column", { tw: "flex-1 min-w-0" }, usageBar(value, tone, paceTick(window))),
+    T(pct(value), {
+      tw: `w-[36px] font-mono text-right text-[12px] font-medium shrink-0 ${pctTextClass(tone)}`,
+    }),
+    T(time, { tw: "w-[74px] font-mono text-right text-[10.5px] text-textMuted shrink-0 truncate" }),
+  );
 }
 
 function windowRow(item: ProviderUsage, window: Window, lang: Lang): VNode {
@@ -661,7 +721,7 @@ function windowRow(item: ProviderUsage, window: Window, lang: Lang): VNode {
   return h(
     "Column",
     {
-      tw: "px-4 py-1.5 gap-1.5",
+      tw: "px-4 py-1.5 gap-1",
       ...(tip ? { tooltip: tip } : {}),
     },
     h(
@@ -698,7 +758,7 @@ function windowRow(item: ProviderUsage, window: Window, lang: Lang): VNode {
           )
         : null,
       T(pct(barVal), {
-        tw: `w-[40px] text-right text-[12px] font-semibold tabular-nums shrink-0 ${pctTextClass(tone)}`,
+        tw: `w-[46px] text-right text-[14px] font-semibold tabular-nums shrink-0 ${pctTextClass(tone)}`,
       }),
     ),
     usageBar(barVal, tone, paceTick(window)),
@@ -857,7 +917,7 @@ function detailSummaryOverview(
           w.resetsAt && !summary.text.includes(compactTime(w.resetsAt))
             ? h(
                 "Row",
-                { tw: "items-center gap-1 pt-0.5", tooltip: resetText(w, lang) },
+                { tw: "items-center gap-1 pt-0.5" },
                 Icon("clock", 11, "textMuted"),
                 T(resetText(w, lang), {
                   tw: "text-[11px] text-textMuted tabular-nums truncate",
@@ -997,7 +1057,7 @@ function pastPeriodsChart(item: ProviderUsage, window: Window, lang: Lang): VNod
       series: [
         {
           name: seriesName,
-          color: "accent",
+          color: providerColor(item),
           points: past.map((p, idx) => {
             const val = shownPct(p.used);
             return { x: idx, y: val, valueLabel: pct(val) };
@@ -1018,6 +1078,7 @@ function detailTrendSection(item: ProviderUsage, selectedKey: string, lang: Lang
   const passed = elapsed(active);
   const ordered = orderedWindows(trendable);
   const switchable = ordered.slice(0, 3);
+  if (!switchable.includes(active)) switchable[switchable.length - 1] = active;
   const multiWindow = item.windows.length > 1;
 
   // In "used" mode, surface the complementary remaining % right above the 100%->0% curve
@@ -1042,15 +1103,21 @@ function detailTrendSection(item: ProviderUsage, selectedKey: string, lang: Lang
         tw: "text-[12px] font-semibold flex-1 min-w-0 truncate",
       }),
       switchable.length > 1
-        ? h("Segmented", {
-            key: `detail-win:${item.id}`,
-            items: switchable.map((w) => ({
-              label: shortWindowLabel(w, lang),
-              value: windowKey(item.id, w),
-            })),
-            value: activeKey,
-            onChange: (value: string) => selectProviderWindow(item.id, value),
-          })
+        ? h(
+            "Themed",
+            { theme: prefersDark() ? "vantablack" : "white" },
+            segments({
+              key: `detail-win:${item.id}`,
+              label: t(lang, "额度周期", "Quota window"),
+              width: 62,
+              items: switchable.map((w) => ({
+                label: shortWindowLabel(w, lang),
+                value: windowKey(item.id, w),
+              })),
+              value: activeKey,
+              onChange: (value: string) => selectProviderWindow(item.id, value),
+            }),
+          )
         : trendMetaParts.length
           ? T(trendMetaParts.join(" · "), {
               tw: "text-[11px] text-textMuted tabular-nums shrink-0",
@@ -1130,7 +1197,7 @@ function detailHeader(item: ProviderUsage, lang: Lang, showBack: boolean): VNode
       {
         key: `detail-refresh:${item.id}`,
         tooltip: t(lang, "刷新", "Refresh"),
-        spin: loading,
+        spin: loading || Boolean(item.relayId && relayRefreshing(item.relayId)),
       },
     ),
   ];
@@ -1207,10 +1274,17 @@ function detailBody(item: ProviderUsage, selectedKey: string, lang: Lang): VNode
 export function detailSubmenu(item: ProviderUsage, lang: Lang): VNode {
   const selectedKey = selectedWindows[item.id] ?? "";
   return h(
-    "Column",
-    { fillWidth: true, minWidth: 0, minHeight: 0, textColor: "text" },
-    detailHeader(item, lang, false),
-    h("Scroll", { grow: 1, minHeight: 0, fillWidth: true }, detailBody(item, selectedKey, lang)),
+    "Themed",
+    {
+      theme: prefersDark() ? LOOK.dark : LOOK.light,
+      tw: "size-full min-w-0 min-h-0 bg-background text-text",
+    },
+    h(
+      "Column",
+      { fillWidth: true, minWidth: 0, minHeight: 0, textColor: "text" },
+      detailHeader(item, lang, false),
+      h("Scroll", { grow: 1, minHeight: 0, fillWidth: true }, detailBody(item, selectedKey, lang)),
+    ),
   );
 }
 
@@ -1218,7 +1292,7 @@ function renderDetailFallback(item: ProviderUsage, selectedKey: string, lang: La
   return panel(
     PANEL_WIDTH,
     null,
-    null,
+    LOOK,
     [
       detailHeader(item, lang, true),
       h("Scroll", { tw: "grow min-h-0 w-full" }, detailBody(item, selectedKey, lang)),
@@ -1280,7 +1354,7 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
             ? `${t(lang, "未更新", "Not updated")} · ${errorLabel(item.error, lang) ?? ""}`
             : (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed")),
           {
-            tw: "min-w-0 text-right text-[11px] text-warning truncate",
+            tw: "min-w-0 max-w-[148px] text-right text-[11px] text-warning truncate",
             tooltip: item.updatedAt
               ? t(
                   lang,
@@ -1312,56 +1386,70 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
   );
 }
 
-function providerHeader(item: ProviderUsage, lang: Lang): VNode {
-  const tip = canSubmenu
-    ? t(
-        lang,
-        "悬停或点击弹出趋势与详情 · 右键更多操作",
-        "Hover or click for trends & details · right-click for actions",
-      )
-    : t(lang, "查看历史趋势与详情", "View history trends & details");
-  const contextMenu = providerContextMenu(item, lang);
-
-  // Built-in and custom relay rows share the exact same full-width layout so
-  // every trailing chevron aligns on one clean vertical axis.
-  const interactive = canSubmenu
+function detailTrigger(
+  item: ProviderUsage,
+  lang: Lang,
+  key: string,
+  label: string,
+  content: VNode,
+  tooltip?: string,
+  withContextMenu = false,
+) {
+  const contextMenu = withContextMenu ? providerContextMenu(item, lang) : undefined;
+  const row = h(
+    "Row",
+    { tw: "w-full items-center gap-2 min-w-0" },
+    h("Box", { tw: "flex-1 min-w-0" }, content),
+    Icon("chevronRight", 13, "textMuted"),
+  );
+  const props = {
+    key,
+    label,
+    focusRingColor: "text",
+    focusRingOffset: -2,
+    ...(tooltip && !canSubmenu ? { tooltip } : {}),
+    ...(contextMenu ? { contextMenu } : {}),
+    tw: "w-full px-2 py-1.5 rounded-md cursor-pointer hover:bg-text/5 active:bg-text/15 focus-visible:bg-text/10",
+  };
+  return canSubmenu
     ? h(
         "MenuItem",
         {
-          key: `open-detail:${item.id}`,
-          label: item.name,
-          tooltip: tip,
+          ...props,
           trigger: "hover",
           placement: "auto",
           submenuWidth: SUBMENU_WIDTH,
-          showChevron: true,
+          showChevron: false,
           submenu: detailSubmenu(item, lang),
-          ...(contextMenu ? { contextMenu } : {}),
         },
-        providerHeaderContent(item, lang),
+        row,
       )
-    : h(
-        "ButtonBase",
-        {
-          key: `open-detail:${item.id}`,
-          label: item.name,
-          fontWeight: 400,
-          tooltip: tip,
-          fillWidth: true,
-          ...(contextMenu ? { contextMenu } : {}),
-          tw: "flex-row items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
-          onClick: () => openDetail(item.id),
-        },
-        providerHeaderContent(item, lang),
-        Icon("chevronRight", 13, "textMuted"),
-      );
-
-  return h("Box", { key: item.id, tw: "px-2 min-w-0", fillWidth: true }, interactive);
+    : h("ButtonBase", { ...props, onClick: () => openDetail(item.id) }, row);
 }
 
-function providerBlock(item: ProviderUsage, index: number, lang: Lang): VNode {
+function providerHeader(item: ProviderUsage, lang: Lang): VNode {
+  const tip = canSubmenu
+    ? undefined
+    : t(lang, "查看历史趋势与详情", "View history trends & details");
+  return h(
+    "Box",
+    { key: item.id, tw: "px-2 min-w-0", fillWidth: true },
+    detailTrigger(
+      item,
+      lang,
+      `open-detail:${item.id}`,
+      item.name,
+      providerHeaderContent(item, lang),
+      tip,
+      true,
+    ),
+  );
+}
+
+function providerBlock(item: ProviderUsage, lang: Lang): VNode {
   const windows = orderedWindows(item.windows);
-  const hidden = byUse(windows.slice(VISIBLE_WINDOWS));
+  const limit = windows.every((window) => window.name) ? 3 : 2;
+  const hidden = byUse(windows.slice(limit));
   const extras = item.extras ?? [];
 
   const overflowLabel = hidden.length
@@ -1382,33 +1470,13 @@ function providerBlock(item: ProviderUsage, index: number, lang: Lang): VNode {
     ? h(
         "Box",
         { tw: "px-2 min-w-0", fillWidth: true },
-        canSubmenu
-          ? h(
-              "MenuItem",
-              {
-                key: `more:${item.id}`,
-                label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
-                trigger: "hover",
-                placement: "auto",
-                submenuWidth: SUBMENU_WIDTH,
-                showChevron: true,
-                submenu: detailSubmenu(item, lang),
-              },
-              T(overflowLabel, { tw: "text-[11px] text-textMuted truncate" }),
-            )
-          : h(
-              "ButtonBase",
-              {
-                key: `more:${item.id}`,
-                label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
-                fontWeight: 400,
-                fillWidth: true,
-                tw: "flex-row items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
-                onClick: () => openDetail(item.id),
-              },
-              T(overflowLabel, { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }),
-              Icon("chevronRight", 12, "textMuted"),
-            ),
+        detailTrigger(
+          item,
+          lang,
+          `more:${item.id}`,
+          t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
+          T(overflowLabel, { tw: "text-[11px] text-textMuted truncate min-w-0" }),
+        ),
       )
     : null;
 
@@ -1416,10 +1484,10 @@ function providerBlock(item: ProviderUsage, index: number, lang: Lang): VNode {
     "Column",
     {
       key: `provider-block:${item.id}`,
-      tw: index === 0 ? "pt-1 pb-2 min-w-0" : "py-2 min-w-0",
+      tw: "pt-1.5 pb-2 min-w-0",
     },
     providerHeader(item, lang),
-    ...windows.slice(0, VISIBLE_WINDOWS).map((window) => windowRow(item, window, lang)),
+    ...windows.slice(0, limit).map((window) => quotaRow(item, window, lang)),
     overflowNode,
     ...extras.map((extra) => extraRow(item, extra, lang)),
   );
@@ -1449,41 +1517,44 @@ function connectGuideRow(item: ProviderUsage, lang: Lang): VNode {
 }
 
 function skeletonBlock(): VNode {
-  const bone = (w: number | "full", hgt: number) =>
+  const bone = (width: number | "full") =>
     h("Box", {
-      ...(w === "full" ? { fillWidth: true } : { width: w }),
-      height: hgt,
-      radius: hgt / 2,
+      ...(width === "full" ? { tw: "flex-1" } : { width }),
+      height: 5,
       background: "surfaceHover",
     });
   return h(
     "Column",
-    { tw: "px-4 py-3 gap-4" },
-    ...[0, 1].map((idx) =>
+    { tw: "min-w-0" },
+    ...items.flatMap((item) => [
+      divider(0),
       h(
         "Column",
-        { key: `sk-${idx}`, tw: "gap-2.5" },
-        h("Row", { tw: "items-center gap-2" }, bone(16, 16), bone(92, 12)),
-        bone("full", 6),
-        bone("full", 6),
+        { key: item.id, tw: "px-4 pt-1.5 pb-2 min-w-0" },
+        h(
+          "Row",
+          { tw: "items-center h-[30px] gap-2" },
+          providerIcon(item, 16),
+          T(item.name, { tw: "text-[13px] font-semibold" }),
+        ),
+        ...[0, 1].map((row) =>
+          h(
+            "Row",
+            { key: String(row), tw: "h-[26px] items-center gap-2" },
+            bone(62),
+            bone("full"),
+            bone(36),
+            bone(74),
+          ),
+        ),
       ),
-    ),
+    ]),
   );
 }
 
 // ---------------------------------------------------------------------------
 // Custom Relay Form
 // ---------------------------------------------------------------------------
-
-function fieldBlock(label: string, control: VNode, helper?: string): VNode {
-  return h(
-    "Column",
-    { tw: "gap-1 min-w-0" },
-    T(label, { tw: "text-[11px] font-medium text-textMuted" }),
-    control,
-    helper ? T(helper, { tw: "text-[11px] text-textMuted leading-snug", wrap: true }) : null,
-  );
-}
 
 function renderRelayForm(lang: Lang): VNode {
   const draft = formDraft!;
@@ -1509,10 +1580,37 @@ function renderRelayForm(lang: Lang): VNode {
         ? "sk-or-v1-..."
         : "sk-...";
 
+  const field = (
+    fieldName: "baseUrl" | "token" | "userId" | "name" | "path",
+    key: string,
+    label: string,
+    placeholder: string,
+  ) =>
+    h(
+      "Column",
+      { key: `field-${key}`, tw: "gap-1 min-w-0" },
+      T(label, { tw: "text-[11px] font-medium text-textMuted" }),
+      h("TextInputBase", {
+        key,
+        label,
+        value: draft[fieldName],
+        placeholder,
+        placeholderColor: "textMuted",
+        password: fieldName === "token",
+        disabled: busy,
+        autoFocus: !isEditing && fieldName === (isOpenRouter ? "token" : "baseUrl"),
+        focusRingColor: "text",
+        tw: `w-full h-[30px] px-2.5 text-[12px] text-text rounded-md border border-border bg-background ${busy ? "" : "hover:border-textMuted focus:border-text"}`,
+        onChange: (value: string) => updateRelayDraft({ [fieldName]: value }),
+        onSubmit: submit,
+      }),
+    );
+
+  const typeLabel = t(lang, "类型", "Type");
   return panel(
     PANEL_WIDTH,
-    (isNewApi ? 478 : 428) + (formError ? 32 : 0),
-    null,
+    isNewApi ? 530 : 470,
+    LOOK,
     [
       topbar(
         isEditing ? t(lang, "编辑中转站", "Edit relay") : t(lang, "添加中转站", "Add relay"),
@@ -1526,147 +1624,100 @@ function renderRelayForm(lang: Lang): VNode {
           }),
         ],
       ),
+      divider(0),
       h(
         "Scroll",
         { tw: "grow min-h-0 w-full" },
         h(
           "Column",
-          { tw: "px-4 pb-3 gap-3 min-w-0" },
-          fieldBlock(
-            t(lang, "类型", "Type"),
-            h(
-              "Row",
-              { tw: "items-center" },
-              h("Segmented", {
-                key: "relay-type",
-                items: RELAY_TYPES.map((type) => ({
-                  label:
-                    lang === "zh" && type === "generic"
-                      ? RELAY_META[type].zhLabel
-                      : RELAY_META[type].label,
-                  value: type,
-                })),
-                value: draft.type,
-                disabled: busy,
-                onChange: (value: string) => {
-                  if (
-                    value === "sub2api" ||
-                    value === "newapi" ||
-                    value === "openrouter" ||
-                    value === "generic"
-                  ) {
-                    setRelayDraftType(value);
-                  }
-                },
-              }),
-            ),
+          { tw: "px-4 py-2.5 gap-2.5 min-w-0" },
+          h(
+            "Column",
+            { tw: "gap-1 min-w-0" },
+            T(typeLabel, { tw: "text-[11px] font-medium text-textMuted" }),
+            segments({
+              key: "relay-type",
+              label: typeLabel,
+              width: 84,
+              items: RELAY_TYPES.map((type) => ({
+                label:
+                  lang === "zh" && type === "generic"
+                    ? RELAY_META[type].zhLabel
+                    : RELAY_META[type].label,
+                value: type,
+              })),
+              value: draft.type,
+              disabled: busy,
+              onChange: setRelayDraftType,
+            }),
           ),
-          fieldBlock(
+          field(
+            "baseUrl",
+            "relay-base-url",
             t(lang, "中转站地址", "Base URL"),
-            h("TextInput", {
-              key: "relay-base-url",
-              value: draft.baseUrl,
-              placeholder: isOpenRouter ? OPENROUTER_DEFAULT_BASE_URL : "https://api.example.com",
-              disabled: busy,
-              focus: !isEditing && !isOpenRouter,
-              onChange: (value: string) => updateRelayDraft({ baseUrl: value }),
-              onSubmit: submit,
-            }),
+            isOpenRouter ? OPENROUTER_DEFAULT_BASE_URL : "https://api.example.com",
           ),
-          fieldBlock(
-            tokenLabel,
-            h("TextInput", {
-              key: "relay-token",
-              value: draft.token,
-              placeholder: tokenPlaceholder,
-              password: true,
-              disabled: busy,
-              focus: !isEditing && isOpenRouter,
-              onChange: (value: string) => updateRelayDraft({ token: value }),
-              onSubmit: submit,
-            }),
-          ),
+          field("token", "relay-token", tokenLabel, tokenPlaceholder),
           isNewApi
-            ? fieldBlock(
+            ? field(
+                "userId",
+                "relay-user-id",
                 t(lang, "用户 ID（选填）", "User ID (optional)"),
-                h("TextInput", {
-                  key: "relay-user-id",
-                  value: draft.userId,
-                  placeholder: t(
-                    lang,
-                    "系统令牌填写 New-Api-User ID",
-                    "New-Api-User ID for system tokens",
-                  ),
-                  disabled: busy,
-                  onChange: (value: string) => updateRelayDraft({ userId: value }),
-                  onSubmit: submit,
-                }),
+                t(lang, "系统令牌填写 New-Api-User ID", "New-Api-User ID for system tokens"),
               )
             : null,
-          fieldBlock(
+          field(
+            "name",
+            "relay-name",
             t(lang, "名称（选填）", "Name (optional)"),
-            h("TextInput", {
-              key: "relay-name",
-              value: draft.name,
-              placeholder: t(lang, "留空自动识别站点名或域名", "Leave blank to auto-detect"),
-              disabled: busy,
-              onChange: (value: string) => updateRelayDraft({ name: value }),
-              onSubmit: submit,
-            }),
+            t(lang, "留空自动识别站点名或域名", "Leave blank to auto-detect"),
           ),
-          fieldBlock(
+          field(
+            "path",
+            "relay-path",
             t(lang, "查询路径", "Endpoint path"),
-            h("TextInput", {
-              key: "relay-path",
-              value: draft.path,
-              placeholder: RELAY_META[draft.type].defaultPath,
-              disabled: busy,
-              onChange: (value: string) => updateRelayDraft({ path: value }),
-              onSubmit: submit,
-            }),
-            `GET ${previewBase}${previewPath}`,
+            RELAY_META[draft.type].defaultPath,
           ),
-          formError
-            ? T(formError, { tw: "text-[11px] text-danger leading-snug", wrap: true })
-            : null,
+          T(`GET ${previewBase}${previewPath}`, {
+            tw: "text-[11px] font-mono text-textMuted truncate",
+          }),
         ),
       ),
-      divider(),
+      formError
+        ? h(
+            "Row",
+            { tw: "shrink-0 items-center gap-2 px-4 pb-2" },
+            Icon("alert", 14, "danger"),
+            T(formError, { tw: "flex-1 min-w-0 text-[12px] text-danger leading-snug", wrap: true }),
+          )
+        : null,
+      divider(0),
       h(
         "Row",
         { tw: "items-center gap-2 px-4 py-3 shrink-0" },
-        isEditing && draft.editingId
+        draft.editingId
           ? draft.confirmDelete
-            ? h(
-                "Button",
-                {
-                  key: "relay-confirm-delete",
-                  textColor: "danger",
-                  disabled: busy,
-                  onClick: () => void deleteRelay(draft.editingId!),
-                },
+            ? actionButton(
+                "relay-confirm-delete",
                 t(lang, "确认删除", "Confirm delete"),
+                () => void deleteRelay(draft.editingId!),
+                busy,
+                "danger",
               )
-            : h(
-                "Button",
-                {
-                  key: "relay-delete",
-                  disabled: busy,
-                  onClick: () => updateRelayDraft({ confirmDelete: true }),
-                },
-                t(lang, "删除", "Delete"),
-              )
+            : iconButton("trash", () => updateRelayDraft({ confirmDelete: true }), {
+                key: "relay-delete",
+                tooltip: t(lang, "删除", "Delete"),
+                disabled: busy,
+                size: 30,
+              })
           : null,
         h("Spacer"),
-        h(
-          "Button",
-          { key: "relay-cancel", disabled: busy, onClick: closeRelayForm },
-          t(lang, "取消", "Cancel"),
-        ),
-        h(
-          "PrimaryButton",
-          { key: "relay-save", disabled: busy, onClick: submit },
+        actionButton("relay-cancel", t(lang, "取消", "Cancel"), closeRelayForm, busy, "secondary"),
+        actionButton(
+          "relay-save",
           busy ? t(lang, "保存中…", "Saving…") : t(lang, "保存", "Save"),
+          submit,
+          busy,
         ),
       ),
     ],
@@ -1678,32 +1729,22 @@ function renderRelayForm(lang: Lang): VNode {
 // Main Panel View
 // ---------------------------------------------------------------------------
 
-function modeToggleButton(lang: Lang): VNode {
-  const label = isRemainingMode() ? t(lang, "余额", "Left") : t(lang, "用量", "Used");
-  const tip = isRemainingMode()
-    ? t(
-        lang,
-        "当前显示余额（剩余），点击切换为用量（已用）",
-        "Showing balance (remaining) · click to show usage",
-      )
-    : t(
-        lang,
-        "当前显示用量（已用），点击切换为余额（剩余）",
-        "Showing usage (used) · click to show balance",
-      );
+function quotaHeader(lang: Lang): VNode {
   return h(
-    "ButtonBase",
-    {
+    "Row",
+    { tw: "px-4 h-[44px] items-center gap-2 shrink-0 border-t border-border" },
+    T(t(lang, "服务额度", "Service quotas"), { tw: "flex-1 text-[13px] font-semibold" }),
+    segments({
       key: "toggle-display-mode",
-      label,
-      tooltip: tip,
-      width: 44,
-      height: 28,
-      center: true,
-      tw: "rounded-lg bg-surface shrink-0 cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
-      onClick: toggleDisplayMode,
-    },
-    T(label, { tw: "text-[11px] font-medium text-textMuted" }),
+      label: t(lang, "额度显示方式", "Quota display"),
+      width: 50,
+      value: displayMode,
+      items: [
+        { label: t(lang, "已用", "Used"), value: "used" },
+        { label: t(lang, "剩余", "Left"), value: "remaining" },
+      ],
+      onChange: setDisplayMode,
+    }),
   );
 }
 
@@ -1726,47 +1767,84 @@ export function renderPanel(lang: Lang): VNode {
   const shown = connected();
   const unconnectedBuiltins = items.filter((item) => item.kind === "builtin" && !hasMetrics(item));
   const initialLoading =
-    !shown.length && loading && items.every((item) => item.status === "loading");
+    !shown.length && items.length > 0 && items.every((item) => item.status === "loading");
 
-  const blocks = shown.flatMap((item, index) => [
-    index ? divider() : null,
-    providerBlock(item, index, lang),
-  ]);
+  const blocks = shown.flatMap((item) => [divider(0), providerBlock(item, lang)]);
+  const hasTicks = shown.some((item) => item.windows.some((window) => paceTick(window) !== null));
 
   // Omit explicit preferredHeight so Metrix.Bar's native FitContent sizes the
   // flyout precisely across macOS, Windows, and Linux fonts (scrolling past 640 DIP).
   return panel(
     PANEL_WIDTH,
     null,
-    null,
+    LOOK,
     [
-      topbar(t(lang, "AI 用量", "AI usage"), verdict(lang), [
-        shown.length ? modeToggleButton(lang) : null,
-        iconButton("plus", openAddRelay, {
-          key: "add-relay",
-          label: t(lang, "添加中转站", "Add relay"),
-          tooltip: t(lang, `添加中转站 (${shortcutHint("N")})`, `Add relay (${shortcutHint("N")})`),
-        }),
-        iconButton("refresh", () => void refresh(), {
-          key: "refresh-all",
-          label: t(lang, "刷新", "Refresh"),
-          tooltip: updatedAt
-            ? t(
-                lang,
-                `刷新 (${shortcutHint("R")}) · 上次 ${when(updatedAt, lang)}`,
-                `Refresh (${shortcutHint("R")}) · last ${when(updatedAt, lang)}`,
-              )
-            : t(lang, `刷新 (${shortcutHint("R")})`, `Refresh (${shortcutHint("R")})`),
-          spin: loading,
-        }),
-      ]),
+      topbar(
+        t(lang, "AI 用量", "AI Usage"),
+        null,
+        [
+          canAddRelays
+            ? iconButton("plus", openAddRelay, {
+                key: "add-relay",
+                label: t(lang, "添加中转站", "Add relay"),
+                tooltip: t(
+                  lang,
+                  `添加中转站 (${shortcutHint("N")})`,
+                  `Add relay (${shortcutHint("N")})`,
+                ),
+              })
+            : null,
+          iconButton("refresh", () => void refresh(), {
+            key: "refresh-all",
+            label: t(lang, "刷新", "Refresh"),
+            tooltip: updatedAt
+              ? t(
+                  lang,
+                  `刷新 (${shortcutHint("R")}) · 上次 ${when(updatedAt, lang)}`,
+                  `Refresh (${shortcutHint("R")}) · last ${when(updatedAt, lang)}`,
+                )
+              : t(lang, `刷新 (${shortcutHint("R")})`, `Refresh (${shortcutHint("R")})`),
+            spin: loading,
+          }),
+        ],
+        [],
+        null,
+        Icon("speed", 16, "text"),
+      ),
+      divider(0),
+      initialLoading || shown.length ? quotaSummary(lang, initialLoading) : null,
+      initialLoading || shown.length ? quotaHeader(lang) : null,
       h(
         "Scroll",
         { tw: "grow min-h-0 w-full" },
         initialLoading
           ? skeletonBlock()
           : shown.length
-            ? h("Column", { tw: "pb-2 min-w-0" }, ...blocks)
+            ? h(
+                "Column",
+                { tw: "min-w-0" },
+                ...blocks,
+                hasTicks
+                  ? h(
+                      "Column",
+                      { tw: "border-t border-border px-4 py-2" },
+                      T(
+                        isRemainingMode()
+                          ? t(
+                              lang,
+                              "竖线表示本周期剩余时间比例",
+                              "Ticks show the share of time left in each cycle.",
+                            )
+                          : t(
+                              lang,
+                              "竖线表示本周期已过去的时间比例",
+                              "Ticks show the share of time elapsed in each cycle.",
+                            ),
+                        { tw: "text-[11px] text-textMuted" },
+                      ),
+                    )
+                  : null,
+              )
             : h(
                 "Column",
                 { tw: "pt-1 pb-2 min-w-0" },
@@ -1786,15 +1864,17 @@ export function renderPanel(lang: Lang): VNode {
                           "ButtonBase",
                           {
                             key: "empty-add-relay",
+                            focusRingColor: "text",
+                            focusRingOffset: -2,
                             label: t(lang, "添加自定义中转站", "Add custom relay"),
                             fontWeight: 400,
                             fillWidth: true,
-                            tw: "flex-row items-center gap-2.5 px-2 py-2 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
+                            tw: "flex-row items-center gap-2.5 px-2 py-2 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
                             onClick: openAddRelay,
                           },
-                          Icon("plus", 14, "accent"),
+                          Icon("plus", 14, "text"),
                           T(t(lang, "添加自定义中转站", "Add custom relay"), {
-                            tw: "text-[12px] font-medium text-accent",
+                            tw: "text-[12px] font-medium text-text",
                           }),
                           T("sub2api · New API · OpenRouter", {
                             tw: "flex-1 min-w-0 text-right text-[11px] text-textMuted truncate",
@@ -1810,7 +1890,7 @@ export function renderPanel(lang: Lang): VNode {
     {
       shortcuts: {
         "CmdOrCtrl+R": () => void refresh(),
-        "CmdOrCtrl+N": openAddRelay,
+        ...(canAddRelays ? { "CmdOrCtrl+N": openAddRelay } : {}),
       },
     },
   );
@@ -2075,7 +2155,9 @@ export function trayView(lang: Lang) {
       })
       .join("\n"),
     menu: [
-      { label: t(lang, "添加中转站", "Add relay"), onClick: openAddRelay },
+      ...(canAddRelays
+        ? [{ label: t(lang, "添加中转站", "Add relay"), onClick: openAddRelay }]
+        : []),
       {
         label: t(lang, "显示余额（剩余）", "Show remaining balance"),
         checked: isRemainingMode(),
@@ -2109,7 +2191,8 @@ export function notchView(lang: Lang) {
   const textTone = tone === "accent" ? "text" : toneToken(tone);
 
   let expanded: VNode | undefined;
-  if ($metrix.outputs?.().notch === "expanded") {
+  const notchDemand = $metrix.outputs?.()?.notch;
+  if (notchDemand === "expanded" || notchDemand === undefined) {
     const shownPairs = pairs.slice(0, first && isTrendable(first.window) ? 3 : 4);
     const balanceItems = fresh
       .filter((item) => !item.windows.length && summaryExtra(item))
@@ -2215,7 +2298,7 @@ export function notchView(lang: Lang) {
   const trailingText = first
     ? pct(shownPct(first.window.used))
     : balanceItem
-      ? extraValue(summaryExtra(balanceItem)!)
+      ? compactTrayBalance(extraValue(summaryExtra(balanceItem)!))
       : null;
 
   return {
@@ -2244,14 +2327,17 @@ function widgetColor(item: ProviderUsage, used: number): WidgetColor {
   return stale(item) ? "secondary" : wColor(level(used));
 }
 
-function valueColor(item: ProviderUsage, used: number): WidgetColor {
-  const color = widgetColor(item, used);
-  return color === "accent" ? "primary" : color;
-}
-
 function widgetForecastLine({ item, window }: WindowPair, lang: Lang): VNode | null {
+  if (stale(item)) {
+    return wText(
+      item.updatedAt
+        ? t(lang, `未更新 · ${clock(item.updatedAt)}`, `Not updated · ${clock(item.updatedAt)}`)
+        : t(lang, "未更新", "Not updated"),
+      { fontSize: 11, color: "warning" },
+    );
+  }
   const fc = forecastWindow(item.id, window);
-  if (fc?.full) {
+  if (window.used >= 100) {
     return wText(
       window.resetsAt
         ? t(
@@ -2354,52 +2440,75 @@ function widgetTrend({ item, window }: WindowPair, lang: Lang, height?: number):
   });
 }
 
-function widgetPeak(pair: WindowPair, lang: Lang, ring = 48): VNode {
-  const { item, window } = pair;
-  const shown = shownPct(window.used);
+function widgetProvider(item: ProviderUsage, limit = 14): VNode {
   return h(
-    "Column",
-    { gap: 5 },
-    h(
-      "Row",
-      { gap: 10, alignItems: "center" },
-      wRing(shown, widgetColor(item, window.used), ring),
-      h(
-        "Column",
-        { gap: 1 },
-        wText(pct(shown), {
-          fontSize: ring <= 42 ? 20 : 22,
-          fontWeight: 700,
-          color: valueColor(item, window.used),
-        }),
-        wText(item.name, { fontSize: 11, fontWeight: 600 }),
-        wText(shortWindowLabel(window, lang), { fontSize: 10, color: "secondary" }),
-      ),
-    ),
-    widgetForecastLine(pair, lang),
+    "Row",
+    { gap: 4, alignItems: "center" },
+    wIcon(trayProviderSvg(item), 13, providerColor(item)),
+    wText(truncateUnits(item.name, limit), { fontSize: 12, fontWeight: 600 }),
   );
 }
 
-function widgetCell(pair: WindowPair, lang: Lang, ring: number): VNode {
-  const { item, window } = pair;
-  const fc = forecastWindow(item.id, window);
-  const shown = shownPct(window.used);
-  const urgentLabel = fc?.full
-    ? "error"
-    : fc?.runsOutAt && isUrgentPace(item, window)
-      ? "warning"
-      : "secondary";
+function widgetQuota({ item, window }: WindowPair, lang: Lang, large = false): VNode {
+  const value = shownPct(window.used);
+  const color = widgetColor(item, window.used);
   return h(
     "Column",
-    { gap: 3, alignItems: "center" },
-    wRing(shown, widgetColor(item, window.used), ring),
-    wText(pct(shown), {
-      fontSize: 16,
-      fontWeight: 700,
-      color: valueColor(item, window.used),
-    }),
-    wText(item.name, { fontSize: 11, fontWeight: 600 }),
-    wText(shortWindowLabel(window, lang), { fontSize: 10, color: urgentLabel }),
+    { gap: 4 },
+    h(
+      "Row",
+      { gap: 4, alignItems: "center" },
+      widgetProvider(item, 6),
+      h("Spacer"),
+      wText(truncateUnits(shortWindowLabel(window, lang), 5), { fontSize: 10, color: "secondary" }),
+    ),
+    h(
+      "Row",
+      { alignItems: "center", gap: 4 },
+      wText(pct(value), { fontSize: large ? 24 : 16, fontWeight: 650, color }),
+      isWindows() ? wText(modeWord(lang), { fontSize: 10, color: "secondary" }) : null,
+      h("Spacer"),
+      window.resetsAt && !large
+        ? wText(compactTime(window.resetsAt).split(" ")[0]!, { fontSize: 10, color: "secondary" })
+        : null,
+    ),
+    h("Progress", { value: value / 100, color }),
+  );
+}
+
+function widgetServiceRow(item: ProviderUsage, lang: Lang): VNode {
+  const windows = trayWindowsOf(item)!;
+  return h(
+    "Row",
+    { gap: 6, alignItems: "center" },
+    widgetProvider(item, 7),
+    h("Spacer"),
+    ...windows.map((window) =>
+      window
+        ? h(
+            "Column",
+            { gap: 3, width: 86 },
+            h(
+              "Row",
+              { gap: 3, alignItems: "center" },
+              wText(truncateUnits(shortWindowLabel(window, lang), 6), {
+                fontSize: 10,
+                color: "secondary",
+              }),
+              h("Spacer"),
+              wText(pct(shownPct(window.used)), {
+                fontSize: 12,
+                fontWeight: 600,
+                color: widgetColor(item, window.used),
+              }),
+            ),
+            h("Progress", {
+              value: shownPct(window.used) / 100,
+              color: widgetColor(item, window.used),
+            }),
+          )
+        : null,
+    ),
   );
 }
 
@@ -2408,7 +2517,7 @@ function widgetBalanceCell(item: ProviderUsage, lang: Lang): VNode {
   return h(
     "Column",
     { gap: 2 },
-    wText(item.name, { fontSize: 11, fontWeight: 600 }),
+    widgetProvider(item),
     wText(extraValue(extra), {
       fontSize: 20,
       fontWeight: 700,
@@ -2420,12 +2529,15 @@ function widgetBalanceCell(item: ProviderUsage, lang: Lang): VNode {
 
 function widget(lang: Lang, family: Family): VNode {
   const win = isWindows();
+  if (win && family !== "large") family = family === "small" ? "medium" : "small";
   const shownWithWindows = connected().filter((item) => item.windows.length > 0);
   const shownBalances = connected().filter(
     (item) => item.windows.length === 0 && Boolean(summaryExtra(item)),
   );
   const anyConnected = shownWithWindows.length > 0 || shownBalances.length > 0;
-  const failed = items.some((item) => isActionableError(item, anyConnected));
+  const failed = items.some(
+    (item) => isActionableError(item, anyConnected) || (hasMetrics(item) && stale(item)),
+  );
 
   // Windows Adaptive Cards reserve 32 DIP on the top-right for the host "..."
   // menu and expect a >=24 DIP header row with no trailing content.
@@ -2438,11 +2550,16 @@ function widget(lang: Lang, family: Family): VNode {
         ? wText(modeWord(lang), { fontSize: 10, color: "secondary" })
         : null;
 
+  const windowsStaleNote =
+    win && failed && family !== "small"
+      ? wText(t(lang, "部分未更新", "Some not updated"), { fontSize: 10, color: "warning" })
+      : null;
+
   const header = wHeader(
     MARK,
     t(lang, "AI 用量", "AI Usage"),
     headerTrailing,
-    WIDGET_BRAND,
+    "#808080",
     win ? 24 : undefined,
   );
 
@@ -2492,7 +2609,7 @@ function widget(lang: Lang, family: Family): VNode {
         h(
           "Column",
           { gap: 2 },
-          wText(primary.name, { fontSize: 12, fontWeight: 600 }),
+          widgetProvider(primary),
           wText(extraValue(primaryExtra), {
             fontSize: win ? 22 : 26,
             fontWeight: 700,
@@ -2510,6 +2627,7 @@ function widget(lang: Lang, family: Family): VNode {
       "Column",
       { gap: 10 },
       header,
+      windowsStaleNote,
       h("Spacer"),
       h(
         "Grid",
@@ -2520,186 +2638,115 @@ function widget(lang: Lang, family: Family): VNode {
     );
   }
 
-  const pairs = urgentPairs(shownWithWindows);
+  const pairs = [
+    ...urgentPairs(shownWithWindows.filter((item) => !stale(item))),
+    ...urgentPairs(shownWithWindows.filter(stale)),
+  ];
   const first = pairs[0]!;
-
+  const forecast = widgetForecastLine(first, lang);
+  const trend = (height: number) => (stale(first.item) ? null : widgetTrend(first, lang, height));
   if (family === "small") {
-    const shown = shownPct(first.window.used);
-    const barColor = widgetColor(first.item, first.window.used);
     const second = pairs[1];
-    const fallbackBalance = !second ? shownBalances[0] : undefined;
-
-    if (win) {
-      return h(
-        "Column",
-        { gap: 6 },
-        header,
-        h(
-          "Column",
-          { gap: 5 },
-          h(
+    const balance = shownBalances[0];
+    const footer =
+      second || balance
+        ? h(
             "Row",
-            { gap: 6, alignItems: "center" },
-            wText(`${first.item.name} · ${shortWindowLabel(first.window, lang)}`, {
-              fontSize: 12,
-              fontWeight: 600,
-            }),
+            { gap: 4, alignItems: "center" },
+            wText(
+              second
+                ? `${second.item.id === first.item.id ? "" : second.item.name + " · "}${shortWindowLabel(second.window, lang)}`
+                : balance!.name,
+              { fontSize: 11, color: "secondary" },
+            ),
             h("Spacer"),
-            wText(pct(shown), {
-              fontSize: 20,
-              fontWeight: 700,
-              color: valueColor(first.item, first.window.used),
-            }),
-          ),
-          h("Progress", { value: shown / 100, color: barColor }),
-          widgetForecastLine(first, lang),
-        ),
-      );
-    }
-
-    // Full-width structured layout for 180×180 square cards (macOS WidgetKit & Linux Plasma).
-    let footer: VNode | null = null;
-    if (second) {
-      const secondLabel =
-        second.item.id === first.item.id
-          ? windowLabel(second.window, lang)
-          : `${second.item.name} · ${shortWindowLabel(second.window, lang)}`;
-      const secondShown = shownPct(second.window.used);
-      footer = h(
-        "Column",
-        { gap: 6 },
-        h("Divider"),
-        h(
-          "Row",
-          { gap: 6, alignItems: "center" },
-          wText(secondLabel, { fontSize: 11, color: "secondary" }),
-          h("Spacer"),
-          wText(pct(secondShown), {
-            fontSize: 12,
-            fontWeight: 650,
-            color: valueColor(second.item, second.window.used),
-          }),
-        ),
-      );
-    } else if (fallbackBalance) {
-      const extra = summaryExtra(fallbackBalance)!;
-      footer = h(
-        "Column",
-        { gap: 6 },
-        h("Divider"),
-        h(
-          "Row",
-          { gap: 6, alignItems: "center" },
-          wText(fallbackBalance.name, { fontSize: 11, color: "secondary" }),
-          h("Spacer"),
-          wText(extraValue(extra), { fontSize: 12, fontWeight: 650 }),
-        ),
-      );
-    } else if (isTrendable(first.window)) {
-      footer = widgetTrend(first, lang, 32);
-    }
-
+            wText(
+              second ? pct(shownPct(second.window.used)) : extraValue(summaryExtra(balance!)!),
+              {
+                fontSize: 12,
+                fontWeight: 600,
+                color: second ? widgetColor(second.item, second.window.used) : "primary",
+              },
+            ),
+          )
+        : trend(24);
     return h(
       "Column",
-      { gap: 0 },
+      { gap: 4 },
       header,
+      h("Divider"),
       h("Spacer"),
-      h(
-        "Column",
-        { gap: 5 },
-        h(
-          "Row",
-          { gap: 6, alignItems: "center" },
-          wText(first.item.name, { fontSize: 12, fontWeight: 600 }),
-          h("Spacer"),
-          wText(shortWindowLabel(first.window, lang), { fontSize: 11, color: "secondary" }),
-        ),
-        wText(pct(shown), {
-          fontSize: 28,
-          fontWeight: 700,
-          color: valueColor(first.item, first.window.used),
-        }),
-        h("Progress", { value: shown / 100, color: barColor }),
-        widgetForecastLine(first, lang),
-      ),
+      widgetQuota(first, lang, true),
+      forecast,
       h("Spacer"),
       footer,
     );
   }
-
   if (family === "medium") {
-    const top = pairs.slice(0, 4);
-    if (top.length <= 2) {
-      const trendLine = !win ? widgetTrend(first, lang) : null;
-      return h(
-        "Column",
-        { gap: 8 },
-        header,
-        h(
-          "Grid",
-          { columns: top.length, gap: 14, alignItems: "start" },
-          ...top.map((pair) => widgetPeak(pair, lang, win ? 44 : 40)),
-        ),
-        trendLine,
-      );
-    }
+    const top = pairs.slice(0, win ? 2 : 4);
     return h(
       "Column",
-      { gap: 0 },
+      { gap: 5 },
       header,
-      h("Spacer"),
+      windowsStaleNote,
+      h("Divider"),
       h(
         "Grid",
-        { columns: top.length, gap: 12, alignItems: "start" },
-        ...top.map((pair) => widgetCell(pair, lang, win ? 38 : 42)),
+        { columns: Math.min(top.length, 2), gap: 8, alignItems: "start" },
+        ...top.map((pair) => widgetQuota(pair, lang)),
       ),
+      top.length <= 2 ? (win ? forecast : (trend(32) ?? forecast)) : null,
       h("Spacer"),
     );
   }
 
-  // Large: each service's weekly window as a ring (else its most urgent one), blocking window's
-  // 100%→0% trend chart in the middle, and remaining windows / balance relays below.
-  const peaks = shownWithWindows.slice(0, 4).map((item) => {
-    const ranked = urgentPairs([item]);
-    // A named window is for one model only, so it is not the service's weekly window.
-    return ranked.find((p) => p.window.span === 7 * DAY && !p.window.name) ?? ranked[0]!;
-  });
-  const trendLine = widgetTrend(first, lang, win ? 50 : 56);
-  const restLimit = trendLine ? (win ? 2 : 3) : 4;
-  const rest = pairs
-    .filter((pair) => !peaks.some((peak) => peak.window === pair.window))
-    .slice(0, restLimit);
-  const balanceRows = shownBalances.slice(0, Math.max(0, restLimit - rest.length));
-
+  const providers = [
+    first.item,
+    ...shownWithWindows.filter((item) => item.id !== first.item.id),
+  ].slice(0, 4);
+  const balances = shownBalances.slice(0, 4 - providers.length);
   return h(
     "Column",
-    { gap: 10 },
+    { gap: 7 },
     header,
+    windowsStaleNote,
+    h("Divider"),
     h(
-      "Grid",
-      { columns: peaks.length, gap: 12, alignItems: "start" },
-      ...peaks.map((pair) => widgetCell(pair, lang, peaks.length > 3 ? 44 : win ? 48 : 54)),
+      "Row",
+      { gap: 6, alignItems: "center" },
+      widgetProvider(first.item, 9),
+      wText(truncateUnits(shortWindowLabel(first.window, lang), 8), {
+        fontSize: 11,
+        color: "secondary",
+      }),
+      h("Spacer"),
+      wText(
+        win || failed
+          ? `${pct(shownPct(first.window.used))} ${modeWord(lang)}`
+          : pct(shownPct(first.window.used)),
+        {
+          fontSize: 18,
+          fontWeight: 650,
+          color: widgetColor(first.item, first.window.used),
+        },
+      ),
     ),
-    trendLine,
-    rest.length || balanceRows.length ? h("Divider") : null,
-    ...rest.map(({ item, window }) => {
-      const shown = shownPct(window.used);
-      return wBar(
-        `${item.name} ${windowLabel(window, lang)}${window.resetsAt ? ` · ${compactTime(window.resetsAt)}` : ""}`,
-        pct(shown),
-        shown / 100,
-        widgetColor(item, window.used),
-      );
-    }),
-    ...balanceRows.map((item) => {
+    forecast,
+    trend(win ? 44 : 52),
+    ...providers.flatMap((item) => [h("Divider"), widgetServiceRow(item, lang)]),
+    ...balances.flatMap((item) => {
       const extra = summaryExtra(item)!;
-      return h(
-        "Row",
-        { gap: 6 },
-        wText(`${item.name} · ${extraLabel(extra, lang)}`, { fontSize: 12 }),
-        h("Spacer"),
-        wText(extraValue(extra), { fontSize: 12, fontWeight: 600 }),
-      );
+      return [
+        h("Divider"),
+        h(
+          "Row",
+          { gap: 6, alignItems: "center" },
+          widgetProvider(item),
+          wText(extraLabel(extra, lang), { fontSize: 10, color: "secondary" }),
+          h("Spacer"),
+          wText(extraValue(extra), { fontSize: 12, fontWeight: 600 }),
+        ),
+      ];
     }),
     h("Spacer"),
   );
