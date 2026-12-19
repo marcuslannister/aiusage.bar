@@ -197,6 +197,7 @@ export function syncInputs(inputs: Record<string, unknown>): void {
   const codexAuth = typeof inputs.codexAuth === "string" ? inputs.codexAuth.trim() : "";
   builtinOptions = {
     claudeCredentials: claudeCredentials || undefined,
+    claudeStatusLine: inputs.claudeStatusLine === true,
     codexAuth: codexAuth || undefined,
   };
 }
@@ -328,6 +329,7 @@ function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): P
       extras: previous.extras,
       plan: previous.plan,
       updatedAt: previous.updatedAt,
+      reportedAt: previous.reportedAt,
     };
   }
   return next;
@@ -343,7 +345,14 @@ export async function refresh(): Promise<void> {
     const tokens = readRelayTokens();
     const next = await loadAll(builtinOptions, relaySnapshot, tokens);
     if (gen !== refreshGen) return;
-    await recordHistory(next);
+    // Reading an unchanged status line file is not a new usage sample.
+    await recordHistory(
+      next.filter(
+        (item) =>
+          !item.reportedAt ||
+          item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt,
+      ),
+    );
     if (gen !== refreshGen) return;
     alertWindows(next);
     const activeIds = new Set<ProviderId>([

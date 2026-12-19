@@ -1,4 +1,5 @@
 import { errorText, fetchWithTimeout } from "./shared/kit.ts";
+import { SIGN_IN_AGAIN, TOKEN_EXPIRED } from "./shared/lang.ts";
 import { loadRelay } from "./relay.ts";
 import {
   DAY,
@@ -23,6 +24,7 @@ export type {
 
 export interface BuiltinOptions {
   claudeCredentials?: string;
+  claudeStatusLine?: boolean;
   codexAuth?: string;
 }
 
@@ -30,6 +32,7 @@ type Credentials = {
   access: string;
   refresh?: string;
   expiresAt?: number;
+  refreshExpiresAt?: number;
   plan?: string;
 };
 
@@ -136,8 +139,9 @@ async function readFileText(path: string): Promise<string> {
   }
   if ($metrix.files && typeof $metrix.files.read === "function") {
     const bytes = await $metrix.files.read(path, { length: 1_048_576 });
-    if (!bytes.length) throw new Error(`空文件：${path}`);
-    return new TextDecoder().decode(bytes);
+    const text = new TextDecoder().decode(bytes);
+    if (!text.trim()) throw new Error(`空文件：${path}`);
+    return text;
   }
   throw new Error(`ENOENT: ${path}`);
 }
@@ -198,6 +202,7 @@ function parseClaude(raw: string): Credentials | undefined {
       access,
       refresh: readText(inner.refreshToken) ?? readText(inner.refresh_token),
       expiresAt: asTime(inner.expiresAt ?? inner.expires_at ?? inner.expiry_date),
+      refreshExpiresAt: asTime(inner.refreshTokenExpiresAt),
       plan: subType ? CLAUDE_PLANS[subType] : undefined,
     };
   } catch {
@@ -205,26 +210,42 @@ function parseClaude(raw: string): Credentials | undefined {
   }
 }
 
-async function readClaudeRaw(credPath: string): Promise<string> {
+// accessOnly: the record belongs to Claude Code, so the dashboard must not use its refresh token.
+// message: what the user must do, because Claude Code's record has no live token.
+async function readClaudeRaw(
+  credPath: string,
+): Promise<{ raw: string; accessOnly?: boolean; message?: string }> {
   // 1. Manual secret override (highest priority)
   try {
     const secret = $metrix.secret("claude");
-    if (secret && secret.trim()) return secret;
+    if (secret && secret.trim()) return { raw: secret };
   } catch {
     // No manual override configured.
   }
 
   // 2. Local credentials file (~/.claude/.credentials.json or user-selected path)
+  let fileText = "";
   if (credPath.trim()) {
     try {
-      const fileText = await readFileText(credPath.trim());
-      if (fileText.trim()) return fileText;
+      fileText = await readFileText(credPath.trim());
     } catch {
       // Fall through to Keychain on macOS.
     }
   }
+  // Claude Code on macOS renews its token in the Keychain, so an old default file can stay behind.
+  // A file that the user selected can be for another account, so it always wins.
+  if (fileText) {
+    // The host may expand `~` before the script gets the path.
+    const isDefault = [
+      DEFAULT_CLAUDE_PATH,
+      DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`),
+    ].includes(credPath.trim());
+    const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
+    if (!isDefault || isLive(cred)) return { raw: fileText };
+  }
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
+  let message: string | undefined;
   const allowKeychain = !$metrix.platform || $metrix.platform === "darwin";
   if (allowKeychain && typeof $metrix.readCredential === "function") {
     let allowed = true;
@@ -243,7 +264,13 @@ async function readClaudeRaw(credPath: string): Promise<string> {
       for (const account of new Set(candidates)) {
         try {
           const item = await $metrix.readCredential("Claude Code-credentials", account);
-          if (item && item.trim()) return item;
+          if (!item || !item.trim()) continue;
+          // Use a live token only, and never Claude Code's refresh token:
+          // renewing it from here could sign Claude Code out.
+          const cred = parseClaude(item);
+          if (isLive(cred)) return { raw: item, accessOnly: true };
+          const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
+          message ??= renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN;
         } catch {
           // Try next account candidate.
         }
@@ -251,11 +278,19 @@ async function readClaudeRaw(credPath: string): Promise<string> {
     }
   }
 
-  throw new Error("未配置凭据");
+  // Nothing better than the expired file; its refresh token may still work.
+  if (fileText) return { raw: fileText, message };
+  throw new Error(message ?? "未配置凭据");
+}
+
+// A token without an expiry time counts as live; a record without a token does not.
+// Same one-minute margin as the renewal.
+function isLive(cred: Credentials | undefined): boolean {
+  return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 60_000);
 }
 
 async function refreshClaude(cred: Credentials): Promise<Credentials> {
-  if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+  if (!cred.refresh) throw new Error(SIGN_IN_AGAIN);
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: cred.refresh,
@@ -276,12 +311,48 @@ async function refreshClaude(cred: Credentials): Promise<Credentials> {
   };
 }
 
+async function readClaudeStatusLine(): Promise<ProviderUsage> {
+  const data = await readJSONFile("~/.cache/claude-code/rate-limits.json").catch(() => undefined);
+  const now = Date.now();
+  const updatedAt = asTime(data?.updated_at);
+  const windows: Window[] = [];
+  if (data && updatedAt && updatedAt <= now) {
+    for (const [key, span] of [
+      ["five_hour", 5 * HOUR],
+      ["seven_day", 7 * DAY],
+    ] as const) {
+      const box = data[key] as Record<string, unknown> | undefined;
+      const used = asNumber(box?.used_percentage);
+      const resetsAt = asTime(box?.resets_at);
+      if (used !== undefined && used >= 0 && used <= 100 && resetsAt && resetsAt > now) {
+        windows.push({ key, span, used, resetsAt });
+      }
+    }
+  }
+  return {
+    id: "claude",
+    kind: "builtin",
+    name: NAMES.claude,
+    url: USAGE_URLS.claude,
+    status: windows.length ? "ok" : "missing",
+    reportedAt: windows.length ? updatedAt : undefined,
+    windows,
+  };
+}
+
 async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage> {
-  const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+  // Status line mode returns before any credential read, so it never touches the Keychain.
+  if (options.claudeStatusLine) return readClaudeStatusLine();
+  const credPath = options.claudeCredentials || DEFAULT_CLAUDE_PATH;
+  const { raw, accessOnly, message } = await readClaudeRaw(credPath);
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
-  if (!cred) throw new Error("凭据格式无效");
+  if (!cred) throw new Error(message ?? "凭据格式无效");
+  if (accessOnly) cred = { ...cred, refresh: undefined };
   if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
-    cred = await refreshClaude(cred);
+    // A refused renewal of an old file matters less than the state of Claude Code's record.
+    cred = await refreshClaude(cred).catch((error: unknown) => {
+      throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+    });
     claudeCache = { source: raw, value: cred };
   }
 
@@ -303,10 +374,17 @@ async function fetchClaude(options: BuiltinOptions = {}): Promise<ProviderUsage>
     data = await load(cred.access);
   } catch (error) {
     if (!/HTTP 401/.test(errorText(error))) throw error;
-    if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
-    cred = await refreshClaude(cred);
-    claudeCache = { source: raw, value: cred };
-    data = await load(cred.access);
+    if (!cred.refresh) throw new Error(message ?? SIGN_IN_AGAIN);
+    try {
+      cred = await refreshClaude(cred);
+      claudeCache = { source: raw, value: cred };
+      data = await load(cred.access);
+    } catch (retryError) {
+      // The server refuses the renewal or the renewed token: forget it, so that the next poll
+      // reads the file and the Keychain again. An outage keeps it.
+      if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = undefined;
+      throw retryError;
+    }
   }
 
   const windows: Window[] = [];

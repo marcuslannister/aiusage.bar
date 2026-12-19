@@ -596,3 +596,68 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   state.resetRelayStateForTest([]);
   vi.restoreAllMocks();
 });
+
+test("keeps the Claude status line timestamp across refreshes", async () => {
+  const updatedAt = Date.now() - HOUR;
+  state.syncInputs({ claudeStatusLine: true });
+  try {
+    assert.equal(state.builtinOptions.claudeStatusLine, true);
+    incoming = [
+      {
+        id: "claude",
+        kind: "builtin",
+        name: "Claude",
+        status: "ok",
+        reportedAt: updatedAt,
+        windows: [{ span: 5 * HOUR, used: 20 }],
+      },
+      ...missing(["codex", "gemini", "grok"]),
+    ];
+    await state.refresh();
+    await state.refresh();
+    assert.equal(trayView("en").error, "");
+    assert.equal(trayView("en").title, "20%");
+    assert.equal(state.items[0]?.reportedAt, updatedAt);
+    incoming = missing(["claude", "codex", "gemini", "grok"]);
+    await state.refresh();
+    assert.match(text(renderPanel("en")), /Check the Claude Code status line file/);
+    assert.match(text(renderPanel("zh")), /请检查 Claude Code 状态栏用量文件/);
+  } finally {
+    state.syncInputs({});
+  }
+});
+
+test("shows the Claude sign-in messages in the panel language", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "error",
+      error: "令牌已过期，使用一次 Claude Code 即可续期",
+      windows: [],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(renderPanel("en")), /Token expired\. Use Claude Code to renew it\./);
+  assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
+});
+
+test("shows the weekly window in each large widget ring", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "ok",
+      windows: [
+        { span: 5 * HOUR, used: 65 },
+        { span: 7 * 24 * HOUR, used: 42 },
+      ],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(widgetView("en").large), /42%\nClaude\n7d/);
+});

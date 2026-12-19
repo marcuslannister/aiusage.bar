@@ -9,6 +9,7 @@
     <network origin="https://cli-chat-proxy.grok.com" />
     <network origin="https://openrouter.ai" />
     <file path="{{ inputs.claudeCredentials }}" />
+    <file path="~/.cache/claude-code/rate-limits.json" />
     <file path="{{ inputs.codexAuth }}" />
     <file path="~/.gemini/oauth_creds.json" />
     <file path="~/.grok/auth.json" />
@@ -21,6 +22,9 @@
       <option value="auto" label="Follow Metrix.Bar"><locale lang="zh-Hans" label="跟随 Metrix.Bar" /></option>
       <option value="en" label="English" />
       <option value="zh" label="简体中文" />
+    </input>
+    <input name="claudeStatusLine" type="bool" label="Use only Claude Code status line data" default="false" help="Read ~/.cache/claude-code/rate-limits.json instead of Claude credentials. Requires a status line script that writes this file.">
+      <locale lang="zh-Hans" label="仅读取 Claude Code 状态栏用量" help="读取 ~/.cache/claude-code/rate-limits.json，不读取 Claude 凭据。需要先配置状态栏脚本来写入此文件。" />
     </input>
     <input name="claudeCredentials" type="file" label="Claude Credentials File" default="~/.claude/.credentials.json" help="OAuth credentials from Claude Code. On macOS, Metrix.Bar can also read Claude Code's Keychain item automatically.">
       <locale lang="zh-Hans" label="Claude 凭据文件" help="Claude Code 的 OAuth 凭据文件。在 macOS 上，Metrix.Bar 也会自动读取 Claude Code 的钥匙串项目。" />
@@ -56,7 +60,7 @@
 Monitor subscription quotas for Claude Code, Codex, Gemini, and Grok alongside custom AI relay balances and quotas in one compact panel, menu bar item, screen notch, and desktop widget.
 
 Built-in providers:
-- Claude: reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
+- Claude: optionally reads only local status line usage. Otherwise, it reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
 - Codex: reads ~/.codex/auth.json (configurable); refreshes expired tokens automatically and tracks primary, weekly, code review, additional limits, and credits.
 - Gemini: reads ~/.gemini/oauth_creds.json after signing in with gemini.
 - Grok: reads ~/.grok/auth.json after signing in with grok.
@@ -72,7 +76,7 @@ Details, trends & custom relays:
 在一个紧凑的面板、菜单栏、刘海屏与桌面小组件中统一查看 Claude Code、Codex、Gemini、Grok 的订阅配额，以及自定义 AI 中转站的额度与余额。
 
 内置服务：
-- Claude：在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
+- Claude：可选择仅读取本地状态栏用量。默认在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
 - Codex：读取 ~/.codex/auth.json（可自定义路径），过期自动刷新，支持主限额、周限额、代码审查、附加限额与积分余额。
 - Gemini：读取 ~/.gemini/oauth_creds.json，需先运行 gemini 登录。
 - Grok：读取 ~/.grok/auth.json，需先运行 grok 登录。
@@ -98,6 +102,13 @@ function langOf(env) {
 }
 function t(lang, zh, en) {
 	return lang === "zh" ? zh : en;
+}
+var SIGN_IN_AGAIN = "登录已过期，请运行 claude 重新登录";
+var TOKEN_EXPIRED = "令牌已过期，使用一次 Claude Code 即可续期";
+function errorLabel(error, lang) {
+	if (error === "登录已过期，请运行 claude 重新登录") return t(lang, error, "Sign-in expired. Run claude, then /login.");
+	if (error === "令牌已过期，使用一次 Claude Code 即可续期") return t(lang, error, "Token expired. Use Claude Code to renew it.");
+	return error;
 }
 // src/shared/icons.ts
 var ICON_NAMES = {
@@ -1354,8 +1365,9 @@ async function readFileText(path) {
 	}
 	if ($metrix.files && typeof $metrix.files.read === "function") {
 		const bytes = await $metrix.files.read(path, { length: 1048576 });
-		if (!bytes.length) throw new Error(`空文件：${path}`);
-		return new TextDecoder().decode(bytes);
+		const text = new TextDecoder().decode(bytes);
+		if (!text.trim()) throw new Error(`空文件：${path}`);
+		return text;
 	}
 	throw new Error(`ENOENT: ${path}`);
 }
@@ -1400,6 +1412,7 @@ function parseClaude(raw) {
 			access,
 			refresh: readText(inner.refreshToken) ?? readText(inner.refresh_token),
 			expiresAt: asTime(inner.expiresAt ?? inner.expires_at ?? inner.expiry_date),
+			refreshExpiresAt: asTime(inner.refreshTokenExpiresAt),
 			plan: subType ? CLAUDE_PLANS[subType] : void 0
 		};
 	} catch {
@@ -1409,12 +1422,18 @@ function parseClaude(raw) {
 async function readClaudeRaw(credPath) {
 	try {
 		const secret = $metrix.secret("claude");
-		if (secret && secret.trim()) return secret;
+		if (secret && secret.trim()) return { raw: secret };
 	} catch {}
+	let fileText = "";
 	if (credPath.trim()) try {
-		const fileText = await readFileText(credPath.trim());
-		if (fileText.trim()) return fileText;
+		fileText = await readFileText(credPath.trim());
 	} catch {}
+	if (fileText) {
+		const isDefault = [DEFAULT_CLAUDE_PATH, DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`)].includes(credPath.trim());
+		const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
+		if (!isDefault || isLive(cred)) return { raw: fileText };
+	}
+	let message;
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
 		if (typeof $metrix.caniuse === "function") try {
@@ -1427,14 +1446,28 @@ async function readClaudeRaw(credPath) {
 			const candidates = /^[a-zA-Z0-9._-]+$/.test(userName) ? [userName, "claude-code-user"] : ["claude-code-user"];
 			for (const account of new Set(candidates)) try {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
-				if (item && item.trim()) return item;
+				if (!item || !item.trim()) continue;
+				const cred = parseClaude(item);
+				if (isLive(cred)) return {
+					raw: item,
+					accessOnly: true
+				};
+				const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
+				message ??= renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN;
 			} catch {}
 		}
 	}
-	throw new Error("未配置凭据");
+	if (fileText) return {
+		raw: fileText,
+		message
+	};
+	throw new Error(message ?? "未配置凭据");
+}
+function isLive(cred) {
+	return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 6e4);
 }
 async function refreshClaude(cred) {
-	if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
+	if (!cred.refresh) throw new Error(SIGN_IN_AGAIN);
 	const data = await requestJSON("https://platform.claude.com/v1/oauth/token", {
 		method: "POST",
 		headers: {
@@ -1456,12 +1489,45 @@ async function refreshClaude(cred) {
 		plan: cred.plan
 	};
 }
+async function readClaudeStatusLine() {
+	const data = await readJSONFile("~/.cache/claude-code/rate-limits.json").catch(() => void 0);
+	const now = Date.now();
+	const updatedAt = asTime(data?.updated_at);
+	const windows = [];
+	if (data && updatedAt && updatedAt <= now) for (const [key, span] of [["five_hour", 5 * HOUR], ["seven_day", 7 * DAY]]) {
+		const box = data[key];
+		const used = asNumber(box?.used_percentage);
+		const resetsAt = asTime(box?.resets_at);
+		if (used !== void 0 && used >= 0 && used <= 100 && resetsAt && resetsAt > now) windows.push({
+			key,
+			span,
+			used,
+			resetsAt
+		});
+	}
+	return {
+		id: "claude",
+		kind: "builtin",
+		name: NAMES.claude,
+		url: USAGE_URLS.claude,
+		status: windows.length ? "ok" : "missing",
+		reportedAt: windows.length ? updatedAt : void 0,
+		windows
+	};
+}
 async function fetchClaude(options = {}) {
-	const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+	if (options.claudeStatusLine) return readClaudeStatusLine();
+	const { raw, accessOnly, message } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
 	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
-	if (!cred) throw new Error("凭据格式无效");
+	if (!cred) throw new Error(message ?? "凭据格式无效");
+	if (accessOnly) cred = {
+		...cred,
+		refresh: void 0
+	};
 	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
-		cred = await refreshClaude(cred);
+		cred = await refreshClaude(cred).catch((error) => {
+			throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+		});
 		claudeCache = {
 			source: raw,
 			value: cred
@@ -1477,13 +1543,18 @@ async function fetchClaude(options = {}) {
 		data = await load(cred.access);
 	} catch (error) {
 		if (!/HTTP 401/.test(errorText(error))) throw error;
-		if (!cred.refresh) throw new Error("登录已过期，请运行 claude 重新登录");
-		cred = await refreshClaude(cred);
-		claudeCache = {
-			source: raw,
-			value: cred
-		};
-		data = await load(cred.access);
+		if (!cred.refresh) throw new Error(message ?? "登录已过期，请运行 claude 重新登录");
+		try {
+			cred = await refreshClaude(cred);
+			claudeCache = {
+				source: raw,
+				value: cred
+			};
+			data = await load(cred.access);
+		} catch (retryError) {
+			if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = void 0;
+			throw retryError;
+		}
 	}
 	const windows = [];
 	const add = (key, span, name) => {
@@ -2012,6 +2083,7 @@ function syncInputs(inputs) {
 	const codexAuth = typeof inputs.codexAuth === "string" ? inputs.codexAuth.trim() : "";
 	builtinOptions = {
 		claudeCredentials: claudeCredentials || void 0,
+		claudeStatusLine: inputs.claudeStatusLine === true,
 		codexAuth: codexAuth || void 0
 	};
 }
@@ -2119,7 +2191,8 @@ function mergeUsage(next, previous) {
 		windows: previous.windows,
 		extras: previous.extras,
 		plan: previous.plan,
-		updatedAt: previous.updatedAt
+		updatedAt: previous.updatedAt,
+		reportedAt: previous.reportedAt
 	};
 	return next;
 }
@@ -2133,7 +2206,7 @@ async function refresh() {
 		const tokens = readRelayTokens();
 		const next = await loadAll(builtinOptions, relaySnapshot, tokens);
 		if (gen !== refreshGen) return;
-		await recordHistory(next);
+		await recordHistory(next.filter((item) => !item.reportedAt || item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt));
 		if (gen !== refreshGen) return;
 		alertWindows(next);
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
@@ -2565,6 +2638,7 @@ function shortcutHint(key) {
 	return isDarwin() ? `⌘${key}` : `Ctrl+${key}`;
 }
 function hint(id, lang) {
+	if (id === "claude" && builtinOptions.claudeStatusLine) return t(lang, "请检查 Claude Code 状态栏用量文件", "Check the Claude Code status line file");
 	switch (id) {
 		case "claude":
 			if (isDarwin()) return t(lang, "运行 claude 登录（钥匙串）或在设置配置", "Run claude (reads Keychain) or set in settings");
@@ -2576,6 +2650,7 @@ function hint(id, lang) {
 	}
 }
 function hintTooltip(id, lang) {
+	if (id === "claude" && builtinOptions.claudeStatusLine) return "~/.cache/claude-code/rate-limits.json";
 	if (isWindows()) {
 		if (id === "claude") return t(lang, "运行 claude 登录，或在设置中选择 %USERPROFILE%\\.claude\\.credentials.json", "Sign in with claude or select %USERPROFILE%\\.claude\\.credentials.json in settings");
 		if (id === "codex") return t(lang, "运行 codex login 生成 %USERPROFILE%\\.codex\\auth.json 后刷新", "Run codex login to create %USERPROFILE%\\.codex\\auth.json, then refresh");
@@ -2756,7 +2831,8 @@ function extraLabel(extra, lang) {
 function extraValue(extra) {
 	return isRemainingMode() ? extra.remainingValue ?? extra.value : extra.value;
 }
-function subLabelOf(item) {
+function subLabelOf(item, lang) {
+	if (item.reportedAt) return when(item.reportedAt, lang);
 	const typeTag = item.kind === "relay" && item.relayType ? RELAY_META[item.relayType].label : void 0;
 	return item.plan ?? (typeTag && typeTag.toLowerCase() !== item.name.toLowerCase() ? typeTag : void 0);
 }
@@ -3132,9 +3208,9 @@ function detailTrendSection(item, selectedKey, lang) {
 }
 function detailHeader(item, lang, showBack) {
 	const url = urlOf(item);
-	const subLabel = subLabelOf(item);
+	const subLabel = subLabelOf(item, lang);
 	const headerStatus = item.status === "error" ? {
-		text: item.updatedAt ? t(lang, `刷新失败 · ${when(item.updatedAt, lang)}`, `Refresh failed · ${when(item.updatedAt, lang)}`) : item.error ?? t(lang, "获取失败", "Fetch failed"),
+		text: item.updatedAt ? t(lang, `刷新失败 · ${when(item.updatedAt, lang)}`, `Refresh failed · ${when(item.updatedAt, lang)}`) : errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"),
 		tone: "warning"
 	} : null;
 	const actions = [
@@ -3169,7 +3245,7 @@ function detailBody(item, selectedKey, lang) {
 	const extras = item.windows.length > 0 ? item.extras ?? [] : (item.extras ?? []).slice(4);
 	const hasOverview = Boolean(overview.node);
 	const hasBreakdown = remainingWindows.length > 0 || extras.length > 0;
-	return h("Column", { tw: "pb-2 min-w-0" }, item.status === "error" ? h("Row", { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" }, Icon("alert", 14, "warning"), T(item.error ?? t(lang, "获取失败", "Fetch failed"), {
+	return h("Column", { tw: "pb-2 min-w-0" }, item.status === "error" ? h("Row", { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" }, Icon("alert", 14, "warning"), T(errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
 		tw: "flex-1 min-w-0 text-[11px] text-warning leading-snug",
 		wrap: true
 	})) : null, overview.node, hasOverview && trendableCount > 0 ? divider() : null, detailTrendSection(item, selectedKey, lang), hasBreakdown && (hasOverview || trendableCount > 0) ? divider() : null, hasBreakdown ? h("Column", { tw: "pt-3 pb-1 min-w-0" }, T(remainingWindows.length ? t(lang, "其余限额与明细", "Other limits & breakdown") : t(lang, "账户明细", "Account breakdown"), { tw: "px-4 pb-1 text-[11px] font-medium text-textMuted" }), ...remainingWindows.map((window) => windowRow(item, window, lang)), ...extras.map((extra) => extraRow(item, extra, lang))) : null);
@@ -3218,10 +3294,10 @@ function providerContextMenu(item, lang) {
 	return menu.length ? menu : void 0;
 }
 function providerHeaderContent(item, lang) {
-	const subLabel = subLabelOf(item);
-	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}` : item.error ?? t(lang, "获取失败", "Fetch failed"), {
+	const subLabel = subLabelOf(item, lang);
+	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${errorLabel(item.error, lang) ?? ""}` : errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
 		tw: "min-w-0 text-right text-[11px] text-warning truncate",
-		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : item.error
+		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : errorLabel(item.error, lang)
 	}) : item.status === "loading" && !hasMetrics(item) ? T(t(lang, "读取中…", "Reading…"), { tw: "shrink-0 text-right text-[11px] text-textMuted" }) : null;
 	return h("Row", {
 		tw: "items-center gap-2 min-w-0",
@@ -3288,7 +3364,7 @@ function providerBlock(item, index, lang) {
 }
 function connectGuideRow(item, lang) {
 	const builtinId = item.id;
-	const message = item.status === "loading" ? t(lang, "读取中…", "Reading…") : item.status === "error" ? item.error ?? t(lang, "获取失败", "Fetch failed") : hint(builtinId, lang);
+	const message = item.status === "loading" ? t(lang, "读取中…", "Reading…") : item.status === "error" ? errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed") : hint(builtinId, lang);
 	return h("Row", {
 		key: item.id,
 		tw: "items-center gap-3 px-4 py-1.5 min-w-0",
@@ -3696,7 +3772,7 @@ function notchView(lang) {
 				padding: [14, 12],
 				fillWidth: true,
 				center: true
-			}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : anyError ? anyError.error ?? t(lang, "配额未更新", "Usage not updated") : t(lang, "尚未连接任何服务", "No services connected"), {
+			}, T(loading ? t(lang, "正在读取用量…", "Reading usage…") : anyError ? errorLabel(anyError.error, lang) ?? t(lang, "配额未更新", "Usage not updated") : t(lang, "尚未连接任何服务", "No services connected"), {
 				fontSize: 12,
 				textColor: anyError ? "warning" : "textMuted",
 				textAlign: "center"
@@ -4077,7 +4153,10 @@ function widget(lang, family) {
 			alignItems: "start"
 		}, ...top.map((pair) => widgetCell(pair, lang, win ? 38 : 42))), h("Spacer"));
 	}
-	const peaks = shownWithWindows.slice(0, 4).map((item) => urgentPairs([item])[0]);
+	const peaks = shownWithWindows.slice(0, 4).map((item) => {
+		const ranked = urgentPairs([item]);
+		return ranked.find((p) => p.window.span === 6048e5 && !p.window.name) ?? ranked[0];
+	});
 	const trendLine = widgetTrend(first, lang, win ? 50 : 56);
 	const restLimit = trendLine ? win ? 2 : 3 : 4;
 	const rest = pairs.filter((pair) => !peaks.some((peak) => peak.window === pair.window)).slice(0, restLimit);
