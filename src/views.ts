@@ -39,6 +39,7 @@ import {
   type RelayType,
   type Window,
 } from "./api.ts";
+import { errorLabel } from "./shared/lang.ts";
 import {
   normalizeRelayPath,
   normalizeRelayUrl,
@@ -1099,7 +1100,7 @@ function detailHeader(item: ProviderUsage, lang: Lang, showBack: boolean): VNode
                 `刷新失败 · ${when(item.updatedAt, lang)}`,
                 `Refresh failed · ${when(item.updatedAt, lang)}`,
               )
-            : (item.error ?? t(lang, "获取失败", "Fetch failed")),
+            : (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed")),
           tone: "warning",
         }
       : null;
@@ -1176,7 +1177,7 @@ function detailBody(item: ProviderUsage, selectedKey: string, lang: Lang): VNode
           "Row",
           { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" },
           Icon("alert", 14, "warning"),
-          T(item.error ?? t(lang, "获取失败", "Fetch failed"), {
+          T(errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
             tw: "flex-1 min-w-0 text-[11px] text-warning leading-snug",
             wrap: true,
           }),
@@ -1276,8 +1277,8 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
     item.status === "error"
       ? T(
           hasMetrics(item)
-            ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}`
-            : (item.error ?? t(lang, "获取失败", "Fetch failed")),
+            ? `${t(lang, "未更新", "Not updated")} · ${errorLabel(item.error, lang) ?? ""}`
+            : (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed")),
           {
             tw: "min-w-0 text-right text-[11px] text-warning truncate",
             tooltip: item.updatedAt
@@ -1286,7 +1287,7 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
                   `显示 ${when(item.updatedAt, lang)} 的数据`,
                   `Showing data from ${when(item.updatedAt, lang)}`,
                 )
-              : item.error,
+              : errorLabel(item.error, lang),
           },
         )
       : item.status === "loading" && !hasMetrics(item)
@@ -1430,7 +1431,7 @@ function connectGuideRow(item: ProviderUsage, lang: Lang): VNode {
     item.status === "loading"
       ? t(lang, "读取中…", "Reading…")
       : item.status === "error"
-        ? (item.error ?? t(lang, "获取失败", "Fetch failed"))
+        ? (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"))
         : hint(builtinId, lang);
   return h(
     "Row",
@@ -2123,7 +2124,7 @@ export function notchView(lang: Lang) {
           loading
             ? t(lang, "正在读取用量…", "Reading usage…")
             : anyError
-              ? (anyError.error ?? t(lang, "配额未更新", "Usage not updated"))
+              ? (errorLabel(anyError.error, lang) ?? t(lang, "配额未更新", "Usage not updated"))
               : t(lang, "尚未连接任何服务", "No services connected"),
           {
             fontSize: 12,
@@ -2656,9 +2657,13 @@ function widget(lang: Lang, family: Family): VNode {
     );
   }
 
-  // Large: each service's most urgent window as a ring, blocking window's 100%→0%
-  // trend chart in the middle, and remaining windows / balance relays below.
-  const peaks = shownWithWindows.slice(0, 4).map((item) => urgentPairs([item])[0]!);
+  // Large: each service's weekly window as a ring (else its most urgent one), blocking window's
+  // 100%→0% trend chart in the middle, and remaining windows / balance relays below.
+  const peaks = shownWithWindows.slice(0, 4).map((item) => {
+    const ranked = urgentPairs([item]);
+    // A named window is for one model only, so it is not the service's weekly window.
+    return ranked.find((p) => p.window.span === 7 * DAY && !p.window.name) ?? ranked[0]!;
+  });
   const trendLine = widgetTrend(first, lang, win ? 50 : 56);
   const restLimit = trendLine ? (win ? 2 : 3) : 4;
   const rest = pairs

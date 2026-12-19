@@ -626,3 +626,38 @@ test("keeps the Claude status line timestamp across refreshes", async () => {
     state.syncInputs({});
   }
 });
+
+test("shows the Claude sign-in messages in the panel language", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "error",
+      error: "令牌已过期，使用一次 Claude Code 即可续期",
+      windows: [],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(renderPanel("en")), /Token expired\. Use Claude Code to renew it\./);
+  assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
+});
+
+test("shows the weekly window in each large widget ring", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "ok",
+      windows: [
+        { span: 5 * HOUR, used: 65 },
+        { span: 7 * 24 * HOUR, used: 42 },
+      ],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(widgetView("en").large), /42%\nClaude\n7d/);
+});
