@@ -225,7 +225,9 @@ export function syncInputs(inputs: Record<string, unknown>): void {
     claudeStatusLine: inputs.claudeStatusLine === true,
     codexAuth: codexAuth || undefined,
   };
-  const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
+  // Status line mode reads no Claude credential, so the key must not read the secret either.
+  const claudeKey = builtinOptions.claudeStatusLine ? "status-line|" : `|${readClaudeSecret()}`;
+  const credKey = `${claudeCredentials}|${codexAuth}|${claudeKey}`;
   if (lastCredKey !== null && lastCredKey !== credKey) {
     lastCredKey = credKey;
     resetBuiltinsForCredentialChange();

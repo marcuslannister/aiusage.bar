@@ -687,6 +687,22 @@ test("shows the Claude sign-in messages in the panel language", async () => {
   assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
 });
 
+test("handling inputs in Claude status line mode never reads the Claude secret", () => {
+  const secret = vi.spyOn($metrix, "secret").mockReturnValue("");
+  try {
+    state.syncInputs({ claudeStatusLine: true });
+    state.syncInputs({ claudeStatusLine: true });
+    assert.deepEqual(secret.mock.calls, []);
+    // Leaving the mode drops results of the old source, and the secret is read again.
+    state.syncInputs({});
+    assert.equal(state.items.find((item) => item.id === "claude")?.status, "loading");
+    assert.deepEqual(secret.mock.calls, [["claude"]]);
+  } finally {
+    secret.mockRestore();
+    state.syncInputs({});
+  }
+});
+
 test("shows the weekly window of each service in the large widget", async () => {
   incoming = [
     {

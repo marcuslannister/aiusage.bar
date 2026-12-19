@@ -2217,7 +2217,7 @@ function syncInputs(inputs) {
 		claudeStatusLine: inputs.claudeStatusLine === true,
 		codexAuth: codexAuth || void 0
 	};
-	const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
+	const credKey = `${claudeCredentials}|${codexAuth}|${builtinOptions.claudeStatusLine ? "status-line|" : `|${readClaudeSecret()}`}`;
 	if (lastCredKey !== null && lastCredKey !== credKey) {
 		lastCredKey = credKey;
 		resetBuiltinsForCredentialChange();
