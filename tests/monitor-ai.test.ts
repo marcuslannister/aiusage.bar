@@ -640,6 +640,52 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   vi.restoreAllMocks();
 });
 
+test("keeps the Claude status line timestamp across refreshes", async () => {
+  const updatedAt = Date.now() - HOUR;
+  state.syncInputs({ claudeStatusLine: true });
+  try {
+    assert.equal(state.builtinOptions.claudeStatusLine, true);
+    incoming = [
+      {
+        id: "claude",
+        kind: "builtin",
+        name: "Claude",
+        status: "ok",
+        reportedAt: updatedAt,
+        windows: [{ span: 5 * HOUR, used: 20 }],
+      },
+      ...missing(["codex", "gemini", "grok"]),
+    ];
+    await state.refresh();
+    await state.refresh();
+    assert.equal(trayView("en").error, "");
+    assert.equal(trayView("en").title, "20%");
+    assert.equal(state.items[0]?.reportedAt, updatedAt);
+    incoming = missing(["claude", "codex", "gemini", "grok"]);
+    await state.refresh();
+    assert.match(text(renderPanel("en")), /Check the Claude Code status line file/);
+    assert.match(text(renderPanel("zh")), /请检查 Claude Code 状态栏用量文件/);
+  } finally {
+    state.syncInputs({});
+  }
+});
+
+test("handling inputs in Claude status line mode never reads the Claude secret", () => {
+  const secret = vi.spyOn($metrix, "secret").mockReturnValue("");
+  try {
+    state.syncInputs({ claudeStatusLine: true });
+    state.syncInputs({ claudeStatusLine: true });
+    assert.deepEqual(secret.mock.calls, []);
+    // Leaving the mode drops results of the old source, and the secret is read again.
+    state.syncInputs({});
+    assert.equal(state.items.find((item) => item.id === "claude")?.status, "loading");
+    assert.deepEqual(secret.mock.calls, [["claude"]]);
+  } finally {
+    secret.mockRestore();
+    state.syncInputs({});
+  }
+});
+
 test("keeps a non-resetting full quota ahead of forecasts and bounds all widget meters", async () => {
   state.resetRelayStateForTest([
     {

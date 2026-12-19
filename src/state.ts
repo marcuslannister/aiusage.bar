@@ -222,9 +222,12 @@ export function syncInputs(inputs: Record<string, unknown>): void {
   const codexAuth = typeof inputs.codexAuth === "string" ? inputs.codexAuth.trim() : "";
   builtinOptions = {
     claudeCredentials: claudeCredentials || undefined,
+    claudeStatusLine: inputs.claudeStatusLine === true,
     codexAuth: codexAuth || undefined,
   };
-  const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
+  // Status line mode reads no Claude credential, so the key must not read the secret either.
+  const claudeKey = builtinOptions.claudeStatusLine ? "status-line|" : `|${readClaudeSecret()}`;
+  const credKey = `${claudeCredentials}|${codexAuth}|${claudeKey}`;
   if (lastCredKey !== null && lastCredKey !== credKey) {
     lastCredKey = credKey;
     resetBuiltinsForCredentialChange();
@@ -387,6 +390,7 @@ function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): P
       extras: previous.extras,
       plan: previous.plan,
       updatedAt: previous.updatedAt,
+      reportedAt: previous.reportedAt,
     };
   }
   return next;
@@ -415,7 +419,14 @@ export async function refresh(): Promise<void> {
     const freshNext = next.filter(
       (item) => activeIds.has(item.id) && version >= (itemVersions.get(item.id) ?? 0),
     );
-    await recordHistory(freshNext);
+    // Reading an unchanged status line file is not a new usage sample.
+    await recordHistory(
+      freshNext.filter(
+        (item) =>
+          !item.reportedAt ||
+          item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt,
+      ),
+    );
     if (reset !== resetVersion) return;
     alertWindows(freshNext);
     const freshById = new Map(freshNext.map((item) => [item.id, item]));

@@ -44,6 +44,7 @@ const manifest: BarManifest = {
     ],
     file: [
       "{{ inputs.claudeCredentials }}",
+      "~/.cache/claude-code/rate-limits.json",
       "{{ inputs.codexAuth }}",
       "~/.gemini/oauth_creds.json",
       "~/.grok/auth.json",
@@ -55,6 +56,17 @@ const manifest: BarManifest = {
   },
   inputs: [
     languageInput,
+    {
+      name: "claudeStatusLine",
+      type: "bool",
+      label: "Use only Claude Code status line data",
+      default: false,
+      help: "Read ~/.cache/claude-code/rate-limits.json instead of Claude credentials. Requires a status line script that writes this file.",
+      zh: {
+        label: "仅读取 Claude Code 状态栏用量",
+        help: "读取 ~/.cache/claude-code/rate-limits.json，不读取 Claude 凭据。需要先配置状态栏脚本来写入此文件。",
+      },
+    },
     {
       name: "claudeCredentials",
       type: "file",
@@ -171,7 +183,7 @@ const manifest: BarManifest = {
 Monitor subscription quotas for Claude Code, Codex, Gemini, and Grok alongside custom AI relay balances and quotas in one compact panel, menu bar item, screen notch, and desktop widget.
 
 Built-in providers:
-- Claude: reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
+- Claude: optionally reads only local status line usage. Otherwise, it reads Claude Code's macOS Keychain item or ~/.claude/.credentials.json automatically; optional manual token/JSON override is supported with automatic token refresh.
 - Codex: reads ~/.codex/auth.json (configurable); refreshes expired tokens automatically and tracks primary, weekly, code review, additional limits, and credits.
 - Gemini: reads ~/.gemini/oauth_creds.json after signing in with gemini.
 - Grok: reads ~/.grok/auth.json after signing in with grok.
@@ -188,7 +200,7 @@ Details, trends & custom relays:
 在一个紧凑的面板、菜单栏、刘海屏与桌面小组件中统一查看 Claude Code、Codex、Gemini、Grok 的订阅配额，以及自定义 AI 中转站的额度与余额。
 
 内置服务：
-- Claude：在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
+- Claude：可选择仅读取本地状态栏用量。默认在 macOS 上自动读取 Claude Code 钥匙串或 ~/.claude/.credentials.json，在 Windows / Linux 上读取本地凭据文件；支持在设置中手动粘贴 token / credentials JSON 并自动刷新。
 - Codex：读取 ~/.codex/auth.json（可自定义路径），过期自动刷新，支持主限额、周限额、代码审查、附加限额与积分余额。
 - Gemini：读取 ~/.gemini/oauth_creds.json，需先运行 gemini 登录。
 - Grok：读取 ~/.grok/auth.json，需先运行 grok 登录。

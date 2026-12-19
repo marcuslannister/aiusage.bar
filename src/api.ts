@@ -30,6 +30,7 @@ export type {
 
 export interface BuiltinOptions {
   claudeCredentials?: string;
+  claudeStatusLine?: boolean;
   codexAuth?: string;
 }
 
@@ -329,11 +330,44 @@ async function refreshClaude(
   };
 }
 
+async function readClaudeStatusLine(lang: Lang): Promise<ProviderUsage> {
+  const data = await readJSONFile("~/.cache/claude-code/rate-limits.json", lang).catch(
+    () => undefined,
+  );
+  const now = Date.now();
+  const updatedAt = asTime(data?.updated_at);
+  const windows: Window[] = [];
+  if (data && updatedAt && updatedAt <= now) {
+    for (const [key, span] of [
+      ["five_hour", 5 * HOUR],
+      ["seven_day", 7 * DAY],
+    ] as const) {
+      const box = data[key] as Record<string, unknown> | undefined;
+      const used = asNumber(box?.used_percentage);
+      const resetsAt = asTime(box?.resets_at);
+      if (used !== undefined && used >= 0 && used <= 100 && resetsAt && resetsAt > now) {
+        windows.push({ key, span, used, resetsAt });
+      }
+    }
+  }
+  return {
+    id: "claude",
+    kind: "builtin",
+    name: NAMES.claude,
+    url: USAGE_URLS.claude,
+    status: windows.length ? "ok" : "missing",
+    reportedAt: windows.length ? updatedAt : undefined,
+    windows,
+  };
+}
+
 async function fetchClaude(
   options: BuiltinOptions,
   lang: Lang,
   secrets: string[],
 ): Promise<ProviderUsage> {
+  // Status line mode returns before any credential read, so it never touches the Keychain.
+  if (options.claudeStatusLine) return readClaudeStatusLine(lang);
   const raw = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
   if (!cred) throw new Error(t(lang, "凭据格式无效", "Invalid credentials format"));
