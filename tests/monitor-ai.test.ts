@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
-import { capture, click, find, host, nodes, text } from "./helpers.ts";
 import type { ProviderUsage } from "../src/types.ts";
+import { capture, click, find, host, nodes, text } from "./helpers.ts";
 
 host();
 let incoming: ProviderUsage[] = [];
@@ -14,6 +14,7 @@ vi.mock("../src/api.ts", () => ({
     gemini: "https://gemini.google.com",
     grok: "https://grok.com",
   },
+  clearBuiltinCaches: () => {},
   loadAll: async () => incoming,
 }));
 const state = await import("../src/state.ts");
@@ -30,7 +31,15 @@ const missing = (ids: ("claude" | "codex" | "gemini" | "grok")[]): ProviderUsage
   }));
 
 test("shows all four built-in providers while loading", () => {
+  const appearance = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => appearance);
   const tree = renderPanel("en");
+  vi.unstubAllGlobals();
+  assert.equal(nodes(tree).find((n) => n.type === "Themed")?.props?.theme, "white");
+  appearance.matches = true;
+  appearance.dispatchEvent(new Event("change"));
+  const dark = renderPanel("en");
+  assert.equal(nodes(dark).find((n) => n.type === "Themed")?.props?.theme, "vantablack");
   const body = text(tree);
   for (const name of ["Claude", "Codex", "Gemini", "Grok"]) assert.ok(body.includes(name));
   assert.match(text(widgetView("en").small), /Reading usage/);
@@ -100,7 +109,10 @@ test("summarizes fresh samples while preserving stale usage for its provider", a
   };
   await state.refresh();
   const panel = renderPanel("zh");
-  assert.match(text(panel).split("\n")[1]!, /Codex 5 小时 已用 5%/);
+  const summary = nodes(panel).find((node) => node.props?.key === "quota-summary");
+  assert.match(text(summary), /Codex\s+5%\s+已用\s+5 小时/);
+  assert.doesNotMatch(text(summary), /Claude|99%/);
+  assert.match(text(widgetView("zh").small), /Codex/);
   assert.equal(trayView("zh").title, "5%");
   assert.match(text(panel), /99%/);
 });
@@ -192,9 +204,10 @@ test("renders balance-only relay across panel, tray, notch, and widgets in used 
   state.setDisplayMode("remaining");
   assert.equal(trayView("zh").title, "$18.40");
   assert.match(text(widgetView("en").small), /\$18\.40/);
-  assert.match(text(notchView("en").compact.trailing), /\$18\.40/);
+  assert.match(text(notchView("en").compact.trailing), /\$18\.4/);
 
-  // Clicking the add button opens the relay form view.
+  // Clicking the add button opens the relay form view when capability is available.
+  await state.probeCapabilities();
   click(find(renderPanel("zh"), "添加中转站"));
   assert.match(text(renderPanel("zh")), /添加中转站/);
   state.closeRelayForm();
@@ -323,7 +336,10 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
   state.setCanSubmenuForTest(true);
   const home = renderPanel("en");
   const homeText = text(home);
-  assert.match(homeText, /1 more/);
+  assert.match(homeText, /2 more/);
+  assert.match(homeText, /First projected to run out/);
+  assert.match(homeText, /5 hours[\s\S]+7 days/);
+  assert.doesNotMatch(homeText, /Sonnet|Opus/);
   assert.ok(!homeText.includes("Codex"));
   assert.ok(!homeText.includes("Gemini"));
 
@@ -331,6 +347,21 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
     (n) => n.type === "MenuItem" && n.props?.key === "open-detail:claude",
   );
   assert.ok(menuItem, "expected MenuItem for Claude");
+  const { Icon } = await import("../src/shared/kit.ts");
+  const arrow = Icon("chevronRight").props;
+  const more = nodes(home).find((n) => n.props?.key === "more:claude");
+  assert.ok(more);
+  for (const trigger of [menuItem, more]) {
+    assert.equal(trigger.props?.showChevron, false);
+    assert.equal(
+      nodes(trigger).filter(
+        (node) =>
+          node.type === "Icon" &&
+          (node.props?.svg ?? node.props?.name) === (arrow?.svg ?? arrow?.name),
+      ).length,
+      1,
+    );
+  }
   const submenu = menuItem.props?.submenu as import("../src/shared/kit.ts").VNode;
   assert.ok(submenu, "expected cascading submenu VNode");
   const subText = text(submenu);
@@ -355,8 +386,23 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
   assert.equal(series[1]?.points[0]?.y, 100);
   assert.equal(series[1]?.points.at(-1)?.y, 0);
 
+  const windowPicker = nodes(submenu).find((node) => node.props?.key === "detail-win:claude")!;
+  (windowPicker.props!.onChange as (index: number) => void)(1);
+  assert.equal(state.selectedWindows.claude, state.windowKey("claude", incoming[0]!.windows[1]!));
+  (windowPicker.props!.onChange as (index: number) => void)(0);
+
   // 2. Display mode switch: "remaining" reflects 20% left across panel, tray, notch, widgets.
-  click(find(home, "Used"));
+  const mode = nodes(home).find((node) => node.props?.key === "toggle-display-mode")!;
+  const ticks = (tree: typeof home) =>
+    nodes(tree).flatMap((n) =>
+      typeof n.props?.leftPercent === "number" ? [n.props.leftPercent] : [],
+    );
+  assert.match(homeText, /time elapsed/);
+  assert.equal(ticks(home)[0], 55);
+  (mode.props!.onChange as (index: number) => void)(1);
+  const remaining = renderPanel("en");
+  assert.match(text(remaining), /time left/);
+  assert.equal(ticks(remaining)[0], 45);
   assert.equal(state.displayMode, "remaining");
   assert.equal(trayView("en").title, "20%");
   assert.ok(trayView("en").menu.some((m) => "checked" in m && m.checked === true));
@@ -384,7 +430,7 @@ test("renders 0.4.1 MenuItem cascading submenu, 100%->0% trends, display mode sw
 
   // 4. Metrix.Bar 0.4.0 fallback path: inline detail page still works when MenuItem is absent.
   state.setCanSubmenuForTest(false);
-  click(find(renderPanel("en"), "Claude"));
+  click(nodes(renderPanel("en")).find((n) => n.props?.key === "open-detail:claude")!);
   const fallbackDetail = renderPanel("en");
   assert.match(text(fallbackDetail), /Past cycles left/);
   click(find(fallbackDetail, "Back"));
@@ -545,12 +591,9 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   assert.equal(remTray.content?.props?.width, usedTrayWidth);
   state.toggleDisplayMode();
 
-  // Topbar mode toggle matches iconButton height (28) with fixed width to avoid width jitter.
-  const modeBtn = nodes(home).find(
-    (n) => n.type === "ButtonBase" && n.props?.key === "toggle-display-mode",
-  );
-  assert.equal(modeBtn?.props?.height, 28);
-  assert.equal(modeBtn?.props?.width, 44);
+  const modeBtn = nodes(home).find((n) => n.props?.key === "toggle-display-mode");
+  assert.equal(modeBtn?.props?.value, 0);
+  assert.equal(text(modeBtn), "Used\nLeft");
 
   // 4. Compact trayStyle collapses tray.content to gauge icon + single reading and plain title to 92%.
   state.setTrayStyle("compact");
@@ -644,7 +687,7 @@ test("shows the Claude sign-in messages in the panel language", async () => {
   assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
 });
 
-test("shows the weekly window in each large widget ring", async () => {
+test("shows the weekly window of each service in the large widget", async () => {
   incoming = [
     {
       id: "claude",
@@ -659,5 +702,189 @@ test("shows the weekly window in each large widget ring", async () => {
     ...missing(["codex", "gemini", "grok"]),
   ];
   await state.refresh();
-  assert.match(text(widgetView("en").large), /42%\nClaude\n7d/);
+  assert.match(text(widgetView("en").large), /7d\n42%/);
+});
+
+test("keeps a non-resetting full quota ahead of forecasts and bounds all widget meters", async () => {
+  state.resetRelayStateForTest([
+    {
+      id: "full",
+      userId: "",
+      name: "Relay",
+      type: "generic",
+      baseUrl: "https://relay.example.com",
+      path: "/v1/usage",
+    },
+  ]);
+  incoming = [
+    {
+      id: "claude",
+      name: "Claude",
+      kind: "builtin",
+      status: "ok",
+      windows: [{ used: 82, span: 5 * HOUR, resetsAt: Date.now() + 4 * HOUR }],
+    },
+    {
+      id: "relay:full",
+      name: "Relay / AP Southeast ".repeat(8),
+      kind: "relay",
+      status: "ok",
+      windows: [
+        { used: 102, name: "Quota" },
+        { used: 0, name: "Credits" },
+      ],
+    },
+  ];
+  await state.refresh();
+  const panel = renderPanel("en");
+  const summary = nodes(panel).find((node) => node.props?.key === "quota-summary");
+  assert.match(text(summary), /Limit reached[\s\S]+Relay[\s\S]+100%/);
+  assert.equal(nodes(panel).filter((n) => n.props?.leftPercent !== undefined).length, 1);
+  const widgets = widgetView("en");
+  for (const tree of Object.values(widgets)) {
+    const meters = nodes(tree).filter((n) => n.type === "Progress");
+    assert.ok(meters.length > 0);
+    assert.ok(
+      meters.every((node) => Number(node.props?.value) >= 0 && Number(node.props?.value) <= 1),
+    );
+    assert.match(text(tree), /100%/);
+  }
+});
+
+test("places safeArea inside Themed, gates relay controls, compacts balance notch wing, enforces tooltip hygiene, clears state on credential change, and cleans up on stop", async () => {
+  const { event } = await import("../src/index.ts");
+  state.resetRelayStateForTest([
+    {
+      id: "bal",
+      type: "sub2api",
+      name: "Big Wallet",
+      baseUrl: "https://wallet.example.com",
+      path: "/v1/usage",
+      userId: "",
+    },
+  ]);
+
+  // 1. safeArea is on the inner Column beneath outer Themed with bg-background.
+  const root = renderPanel("en");
+  assert.equal(root.type, "Themed");
+  assert.equal(root.props?.safeArea, undefined);
+  assert.match(String(root.props?.tw), /\bbg-background\b/);
+  const inner = root.children?.[0] as import("../src/shared/kit.ts").VNode;
+  assert.equal(inner.type, "Column");
+  assert.equal(inner.props?.safeArea, true);
+
+  // 2. canAddRelays gates header +, CmdOrCtrl+N shortcut, and tray menu item uniformly.
+  Object.assign($metrix, { caniuse: async () => false, permissions: undefined });
+  await state.probeCapabilities();
+  const gatedPanel = renderPanel("en");
+  assert.equal(
+    nodes(gatedPanel).find((n) => n.props?.key === "add-relay"),
+    undefined,
+  );
+  assert.equal(
+    "CmdOrCtrl+N" in ((gatedPanel.props?.shortcuts as Record<string, unknown>) ?? {}),
+    false,
+  );
+  assert.equal(
+    trayView("en").menu.some((m) => "label" in m && m.label === "Add relay"),
+    false,
+  );
+  Object.assign($metrix, { caniuse: async () => true });
+  await state.probeCapabilities();
+
+  // 3. Balance-only relay compacts large amounts for the 36 DIP notch wing, and notch expanded renders when outputs().notch is absent.
+  Object.assign($metrix, { outputs: undefined, platform: "darwin" });
+  incoming = [
+    ...missing(["claude", "codex", "gemini", "grok"]),
+    {
+      id: "relay:bal",
+      kind: "relay",
+      relayId: "bal",
+      relayType: "sub2api",
+      name: "Big Wallet",
+      url: "https://wallet.example.com",
+      status: "ok",
+      windows: [],
+      extras: [
+        { id: "balance", labelZh: "余额", labelEn: "Balance", value: "$12,345.67", summary: true },
+      ],
+    },
+  ];
+  await state.refresh();
+  const balNotch = notchView("en");
+  assert.equal(text(balNotch.compact.trailing), "$12k");
+  assert.ok(balNotch.expanded);
+
+  // 4. Tooltip hygiene + detailSubmenu Themed root + Windows wide small widget preserves "Some not updated".
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "ok",
+      windows: [{ span: 5 * HOUR, used: 72, resetsAt: Date.now() + 2 * HOUR }],
+    },
+    {
+      id: "codex",
+      kind: "builtin",
+      name: "Codex",
+      status: "error",
+      error: "HTTP 503",
+      windows: [{ span: 5 * HOUR, used: 30 }],
+      updatedAt: Date.now() - 20 * 60_000,
+    },
+    ...missing(["gemini", "grok"]),
+  ];
+  await state.refresh();
+  state.setCanSubmenuForTest(true);
+  const home = renderPanel("en");
+  const claudeMenu = nodes(home).find(
+    (n) => n.type === "MenuItem" && n.props?.key === "open-detail:claude",
+  )!;
+  assert.equal(claudeMenu.props?.tooltip, undefined);
+  assert.ok(Array.isArray(claudeMenu.props?.contextMenu));
+  const submenu = claudeMenu.props?.submenu as import("../src/shared/kit.ts").VNode;
+  assert.equal(submenu.type, "Themed");
+
+  const modeSegs = nodes(home).filter((n) => n.props?.name === "segment");
+  assert.ok(modeSegs.length > 0);
+  assert.ok(modeSegs.every((seg) => seg.props?.tooltip === undefined));
+
+  const summaryNode = nodes(home).find((n) => n.props?.key === "quota-summary")!;
+  assert.ok(nodes(summaryNode).every((n) => n.props?.tooltip === undefined));
+
+  Object.assign($metrix, { platform: "windows" });
+  assert.match(text(widgetView("en").small), /Some not updated/);
+  Object.assign($metrix, { platform: "darwin" });
+
+  // 5. Changing credentials clears built-in usage immediately and invalidates stale state.
+  state.syncInputs({ claudeCredentials: "~/.claude/first.json" });
+  assert.equal(state.items.find((i) => i.id === "claude")?.status, "ok");
+  state.syncInputs({ claudeCredentials: "~/.claude/second.json" });
+  const clearedClaude = state.items.find((i) => i.id === "claude");
+  assert.equal(clearedClaude?.status, "loading");
+  assert.equal(clearedClaude?.windows.length, 0);
+
+  // 6. lifecycle stop unbinds matchMedia listeners, reduced-motion suppresses spin keyframes, and expand syncs underscore locale safely.
+  const removed: string[] = [];
+  const darkMedia = Object.assign(new EventTarget(), { matches: false });
+  const motionMedia = Object.assign(new EventTarget(), { matches: true });
+  vi.spyOn(darkMedia, "removeEventListener").mockImplementation((type) => {
+    removed.push(type);
+  });
+  vi.stubGlobal("matchMedia", (q: string) =>
+    q.includes("prefers-reduced-motion") ? motionMedia : darkMedia,
+  );
+  await event("lifecycle", { type: "stop" });
+  await event("lifecycle", { type: "start" });
+  const { iconButton } = await import("../src/shared/kit.ts");
+  const reducedSpin = iconButton("refresh", () => {}, { spin: true, tooltip: "Refresh" });
+  assert.equal(reducedSpin.props?.disabled, true);
+  assert.equal(nodes(reducedSpin).find((n) => n.type === "Icon")?.props?.keyframes, undefined);
+  await event("lifecycle", { type: "stop" });
+  assert.ok(removed.includes("change"));
+  Object.assign($metrix, { system: async () => "zh_CN" });
+  await event("lifecycle", { type: "expand" });
+  vi.unstubAllGlobals();
+  state.resetRelayStateForTest([]);
 });

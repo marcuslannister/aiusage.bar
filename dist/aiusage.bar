@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.0" id="aiusage" title="AI Usage" version="0.3.0" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22currentColor%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22currentColor%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="glass" open-mode="flyout" widget="true" notch="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
+<bar protocol-version="0" min-app-version="0.4.7" id="aiusage" title="AI Usage" version="0.4.1" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22currentColor%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22currentColor%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="solid" open-mode="flyout" window-style="standard" widget="true" notch="true" pause-on-battery="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
   <locale lang="zh-Hans" title="AI 用量" description="一屏查看 Claude、Codex、Gemini、Grok 及自定义 AI 中转站（sub2api、new-api/one-api、OpenRouter）的额度与余额。" />
   <permissions>
     <network origin="https://api.anthropic.com" />
@@ -88,13 +88,22 @@ Details, trends & custom relays:
 - 新增站点时按需弹窗申请对应域名的网络权限，删除站点时自动回收不再使用的域名权限。
 - 中转站 API Key 自动保存在系统钥匙串中，不以明文存入本地存储。]]></locale>
   </docs>
-  <script apis="app clipboard intl shell localStorage notification match-media auth sqlite"><![CDATA[// src/shared/lang.ts
+  <script apis="app clipboard intl shell localStorage notification match-media sqlite"><![CDATA[// src/shared/lang.ts
 var appLanguage = "en";
+var inputLanguage = null;
 async function initLanguage() {
-	if (await $metrix.caniuse?.("app.locale")) {
-		const locale = await $metrix.system("app.locale");
-		appLanguage = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale) ? "zh" : "en";
-	}
+	try {
+		if (await $metrix.caniuse?.("app.locale")) {
+			const locale = await $metrix.system("app.locale");
+			if (typeof locale === "string" && locale) appLanguage = /^zh(?:$|[-_](?:hans|cn|sg)(?:[-_]|$))/i.test(locale) ? "zh" : "en";
+		}
+	} catch {}
+}
+function setInputLanguage(value) {
+	inputLanguage = value === "zh" || value === "en" ? value : null;
+}
+function currentLang() {
+	return inputLanguage ?? appLanguage;
 }
 function langOf(env) {
 	const language = env.inputs.lang;
@@ -110,58 +119,6 @@ function errorLabel(error, lang) {
 	if (error === "令牌已过期，使用一次 Claude Code 即可续期") return t(lang, error, "Token expired. Use Claude Code to renew it.");
 	return error;
 }
-// src/shared/icons.ts
-var ICON_NAMES = {
-	refresh: "ri:refresh-line",
-	next: "ri:skip-forward-fill",
-	plus: "ri:add-line",
-	clock: "ri:time-line",
-	circle: "ri:circle-fill",
-	signal: "ri:signal-tower-line",
-	speed: "ri:speed-up-line",
-	image: "ri:image-line",
-	chat: "ri:chat-3-line",
-	user: "ri:user-3-line",
-	text: "ri:file-text-line",
-	file: "ri:file-line",
-	share: "ri:share-line",
-	network: "ri:arrow-up-down-line",
-	timer: "ri:timer-line",
-	clipboard: "ri:clipboard-line",
-	history: "ri:history-line",
-	key: "ri:key-2-line",
-	close: "ri:close-line",
-	more: "ri:more-line",
-	bars: "ri:bar-chart-line",
-	back: "ri:arrow-left-s-line",
-	edit: "ri:edit-line",
-	trash: "ri:delete-bin-line",
-	server: "ri:server-line",
-	route: "ri:route-line",
-	links: "ri:links-line",
-	globe: "ri:global-line",
-	coins: "ri:coins-line",
-	external: "ri:arrow-right-up-line",
-	chevronRight: "ri:arrow-right-s-line",
-	alert: "ri:error-warning-line"
-};
-var SVG_BODIES = {
-	refresh: "<path fill=\"currentColor\" d=\"M5.463 4.433A9.96 9.96 0 0 1 12 2c5.523 0 10 4.477 10 10c0 2.136-.67 4.116-1.81 5.74L17 12h3A8 8 0 0 0 6.46 6.228zm13.074 15.134A9.96 9.96 0 0 1 12 22C6.477 22 2 17.523 2 12c0-2.136.67-4.116 1.81-5.74L7 12H4a8 8 0 0 0 13.54 5.772z\"/>",
-	plus: "<path fill=\"currentColor\" d=\"M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z\"/>",
-	clock: "<g transform=\"translate(0 1.4)\"><path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m1-8h4v2h-6V7h2z\"/></g>",
-	timer: "<path fill=\"currentColor\" d=\"m17.618 5.968l1.453-1.453l1.414 1.414l-1.453 1.453A9 9 0 1 1 12 4c2.125 0 4.078.736 5.618 1.968M12 20a7 7 0 1 0 0-14a7 7 0 0 0 0 14M11 8h2v6h-2zM8 1h8v2H8z\"/>",
-	external: "<path fill=\"currentColor\" d=\"m16.004 9.414l-8.607 8.607l-1.414-1.414L14.589 8H7.004V6h11v11h-2z\"/>",
-	back: "<path fill=\"currentColor\" d=\"m10.828 12l4.95 4.95l-1.414 1.415L8 12l6.364-6.364l1.414 1.414z\"/>",
-	chevronRight: "<path fill=\"currentColor\" d=\"m13.172 12l-4.95-4.95l1.414-1.413L16 12l-6.364 6.364l-1.414-1.415z\"/>",
-	alert: "<path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m-1-5h2v2h-2zm0-8h2v6h-2z\"/>",
-	edit: "<path fill=\"currentColor\" d=\"M6.414 15.89L16.556 5.748l-1.414-1.414L5 14.476v1.414zm.829 2H3v-4.243L14.435 2.212a1 1 0 0 1 1.414 0l2.829 2.829a1 1 0 0 1 0 1.414zM3 19.89h18v2H3z\"/>",
-	speed: "<path fill=\"currentColor\" d=\"M20 13c0 2.21-.895 4.21-2.343 5.657l1.414 1.414A9.97 9.97 0 0 0 22 13c0-5.523-4.477-10-10-10S2 7.477 2 13a9.97 9.97 0 0 0 2.929 7.071l1.414-1.414A8 8 0 1 1 20 13m-4.707-4.707l-4.5 4.5l1.414 1.414l4.5-4.5z\"/>",
-	relay: "<path fill=\"currentColor\" d=\"M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v4h16V6zm2 1h2v2H6zm-2 7h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2m0 2v4h16v-4zm2 1h2v2H6z\"/>",
-	server: "<path fill=\"currentColor\" d=\"M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v4h16V6zm2 1h2v2H6zm-2 7h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2m0 2v4h16v-4zm2 1h2v2H6z\"/>",
-	links: "<path fill=\"currentColor\" d=\"M18.364 15.536L16.95 14.12l1.414-1.414a5 5 0 0 0-7.071-7.071L9.878 7.05L8.464 5.636l1.414-1.414a7 7 0 0 1 9.9 9.9zm-2.829 2.828l-1.414 1.414a7 7 0 0 1-9.9-9.9l1.415-1.414L7.05 9.88l-1.414 1.414a5 5 0 0 0 7.071 7.071l1.414-1.414zm-.707-10.607l1.415 1.415l-7.072 7.07l-1.414-1.414z\"/>",
-	route: "<path fill=\"currentColor\" d=\"M4 15V8.5a4.5 4.5 0 0 1 9 0v7a2.5 2.5 0 1 0 5 0V8.83a3.001 3.001 0 1 1 2 0v6.67a4.5 4.5 0 1 1-9 0v-7a2.5 2.5 0 0 0-5 0V15h3l-4 5l-4-5zm15-8a1 1 0 1 0 0-2a1 1 0 0 0 0 2\"/>",
-	globe: "<path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m-2.29-2.333A17.9 17.9 0 0 1 8.027 13H4.062a8.01 8.01 0 0 0 5.648 6.667M10.03 13c.151 2.439.848 4.73 1.97 6.752A15.9 15.9 0 0 0 13.97 13zm9.908 0h-3.965a17.9 17.9 0 0 1-1.683 6.667A8.01 8.01 0 0 0 19.938 13M4.062 11h3.965A17.9 17.9 0 0 1 9.71 4.333A8.01 8.01 0 0 0 4.062 11m5.969 0h3.938A15.9 15.9 0 0 0 12 4.248A15.9 15.9 0 0 0 10.03 11m4.259-6.667A17.9 17.9 0 0 1 15.973 11h3.965a8.01 8.01 0 0 0-5.648-6.667\"/>"
-};
 // src/shared/format.ts
 var cachedTz;
 var cachedFormatter;
@@ -246,6 +203,15 @@ var MONTHS = [
 	"Nov",
 	"Dec"
 ];
+function formatDate(ts) {
+	const p = zonedParts(ts);
+	return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+function formatDateTime(ts, lang) {
+	const p = zonedParts(ts);
+	const hm = `${p.hour}:${p.minute}`;
+	return t(lang, `${p.year}年${p.month}月${p.day}日 ${hm}`, `${MONTHS[Math.max(0, p.month - 1)]} ${p.day}, ${p.year} ${hm}`);
+}
 function when(ts, lang) {
 	const p = zonedParts(ts);
 	const now = zonedParts(Date.now());
@@ -253,10 +219,76 @@ function when(ts, lang) {
 	if (p.year === now.year && p.month === now.month && p.day === now.day) return hm;
 	return t(lang, `${p.month}月${p.day}日 ${hm}`, `${MONTHS[Math.max(0, p.month - 1)]} ${p.day}, ${hm}`);
 }
+// src/shared/icons.ts
+var ICON_NAMES = {
+	refresh: "ri:refresh-line",
+	next: "ri:skip-forward-fill",
+	plus: "ri:add-line",
+	clock: "ri:time-line",
+	circle: "ri:circle-fill",
+	signal: "ri:signal-tower-line",
+	speed: "ri:speed-up-line",
+	image: "ri:image-line",
+	chat: "ri:chat-3-line",
+	user: "ri:user-3-line",
+	text: "ri:file-text-line",
+	file: "ri:file-line",
+	share: "ri:share-line",
+	network: "ri:arrow-up-down-line",
+	timer: "ri:timer-line",
+	clipboard: "ri:clipboard-line",
+	history: "ri:history-line",
+	key: "ri:key-2-line",
+	close: "ri:close-line",
+	more: "ri:more-line",
+	bars: "ri:bar-chart-line",
+	back: "ri:arrow-left-s-line",
+	edit: "ri:edit-line",
+	trash: "ri:delete-bin-line",
+	server: "ri:server-line",
+	route: "ri:route-line",
+	links: "ri:links-line",
+	globe: "ri:global-line",
+	coins: "ri:coins-line",
+	external: "ri:arrow-right-up-line",
+	chevronRight: "ri:arrow-right-s-line",
+	alert: "ri:error-warning-line"
+};
+var SVG_BODIES = {
+	refresh: "<path fill=\"currentColor\" d=\"M5.463 4.433A9.96 9.96 0 0 1 12 2c5.523 0 10 4.477 10 10c0 2.136-.67 4.116-1.81 5.74L17 12h3A8 8 0 0 0 6.46 6.228zm13.074 15.134A9.96 9.96 0 0 1 12 22C6.477 22 2 17.523 2 12c0-2.136.67-4.116 1.81-5.74L7 12H4a8 8 0 0 0 13.54 5.772z\"/>",
+	plus: "<path fill=\"currentColor\" d=\"M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z\"/>",
+	clock: "<g transform=\"translate(0 1.4)\"><path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m1-8h4v2h-6V7h2z\"/></g>",
+	timer: "<path fill=\"currentColor\" d=\"m17.618 5.968l1.453-1.453l1.414 1.414l-1.453 1.453A9 9 0 1 1 12 4c2.125 0 4.078.736 5.618 1.968M12 20a7 7 0 1 0 0-14a7 7 0 0 0 0 14M11 8h2v6h-2zM8 1h8v2H8z\"/>",
+	external: "<path fill=\"currentColor\" d=\"m16.004 9.414l-8.607 8.607l-1.414-1.414L14.589 8H7.004V6h11v11h-2z\"/>",
+	back: "<path fill=\"currentColor\" d=\"m10.828 12l4.95 4.95l-1.414 1.415L8 12l6.364-6.364l1.414 1.414z\"/>",
+	chevronRight: "<path fill=\"currentColor\" d=\"m13.172 12l-4.95-4.95l1.414-1.413L16 12l-6.364 6.364l-1.414-1.415z\"/>",
+	alert: "<path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m0-2a8 8 0 1 0 0-16a8 8 0 0 0 0 16m-1-5h2v2h-2zm0-8h2v6h-2z\"/>",
+	edit: "<path fill=\"currentColor\" d=\"M6.414 15.89L16.556 5.748l-1.414-1.414L5 14.476v1.414zm.829 2H3v-4.243L14.435 2.212a1 1 0 0 1 1.414 0l2.829 2.829a1 1 0 0 1 0 1.414zM3 19.89h18v2H3z\"/>",
+	speed: "<path fill=\"currentColor\" d=\"M20 13c0 2.21-.895 4.21-2.343 5.657l1.414 1.414A9.97 9.97 0 0 0 22 13c0-5.523-4.477-10-10-10S2 7.477 2 13a9.97 9.97 0 0 0 2.929 7.071l1.414-1.414A8 8 0 1 1 20 13m-4.707-4.707l-4.5 4.5l1.414 1.414l4.5-4.5z\"/>",
+	relay: "<path fill=\"currentColor\" d=\"M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v4h16V6zm2 1h2v2H6zm-2 7h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2m0 2v4h16v-4zm2 1h2v2H6z\"/>",
+	server: "<path fill=\"currentColor\" d=\"M4 4h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m0 2v4h16V6zm2 1h2v2H6zm-2 7h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2m0 2v4h16v-4zm2 1h2v2H6z\"/>",
+	links: "<path fill=\"currentColor\" d=\"M18.364 15.536L16.95 14.12l1.414-1.414a5 5 0 0 0-7.071-7.071L9.878 7.05L8.464 5.636l1.414-1.414a7 7 0 0 1 9.9 9.9zm-2.829 2.828l-1.414 1.414a7 7 0 0 1-9.9-9.9l1.415-1.414L7.05 9.88l-1.414 1.414a5 5 0 0 0 7.071 7.071l1.414-1.414zm-.707-10.607l1.415 1.415l-7.072 7.07l-1.414-1.414z\"/>",
+	route: "<path fill=\"currentColor\" d=\"M4 15V8.5a4.5 4.5 0 0 1 9 0v7a2.5 2.5 0 1 0 5 0V8.83a3.001 3.001 0 1 1 2 0v6.67a4.5 4.5 0 1 1-9 0v-7a2.5 2.5 0 0 0-5 0V15h3l-4 5l-4-5zm15-8a1 1 0 1 0 0-2a1 1 0 0 0 0 2\"/>",
+	globe: "<path fill=\"currentColor\" d=\"M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10s-4.477 10-10 10m-2.29-2.333A17.9 17.9 0 0 1 8.027 13H4.062a8.01 8.01 0 0 0 5.648 6.667M10.03 13c.151 2.439.848 4.73 1.97 6.752A15.9 15.9 0 0 0 13.97 13zm9.908 0h-3.965a17.9 17.9 0 0 1-1.683 6.667A8.01 8.01 0 0 0 19.938 13M4.062 11h3.965A17.9 17.9 0 0 1 9.71 4.333A8.01 8.01 0 0 0 4.062 11m5.969 0h3.938A15.9 15.9 0 0 0 12 4.248A15.9 15.9 0 0 0 10.03 11m4.259-6.667A17.9 17.9 0 0 1 15.973 11h3.965a8.01 8.01 0 0 0-5.648-6.667\"/>"
+};
 // src/shared/http.ts
+var inflight = /* @__PURE__ */ new Set();
+function abortInflightRequests() {
+	for (const controller of inflight) controller.abort();
+	inflight.clear();
+}
+function sanitizeErrorText(text, secrets = []) {
+	let clean = text;
+	for (const secret of secrets) {
+		const trimmed = secret.trim();
+		if (trimmed.length >= 4) clean = clean.replaceAll(trimmed, "•••");
+	}
+	return clean.replace(/\bBearer\s+[^\s"',;)]+/gi, "Bearer •••").replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "•••").replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "•••").replace(/(\\"|")((?:(?:access|refresh|id|api)[_-]?token|api[_-]?key|secret|authorization))(\\"|")\s*:\s*(\\"|")[^"\\]+(\\"|")/gi, "$1$2$3:$4•••$5");
+}
 async function fetchWithTimeout(url, init = {}, timeoutMs = 12e3) {
 	init.signal?.throwIfAborted();
 	const controller = new AbortController();
+	inflight.add(controller);
 	const abort = () => controller.abort(init.signal?.reason);
 	init.signal?.addEventListener("abort", abort, { once: true });
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -273,6 +305,7 @@ async function fetchWithTimeout(url, init = {}, timeoutMs = 12e3) {
 		});
 	} finally {
 		clearTimeout(timer);
+		inflight.delete(controller);
 		init.signal?.removeEventListener("abort", abort);
 	}
 }
@@ -321,14 +354,14 @@ var TONE_TEXT = {
 	success: "text-success",
 	warning: "text-warning",
 	danger: "text-danger",
-	accent: "text-accent",
+	accent: "text-text",
 	muted: "text-textMuted"
 };
 var TONE_TOKEN = {
 	success: "success",
 	warning: "warning",
 	danger: "danger",
-	accent: "accent",
+	accent: "text",
 	muted: "textMuted"
 };
 function toneToken(tone) {
@@ -337,21 +370,14 @@ function toneToken(tone) {
 function toneText(tone) {
 	return TONE_TEXT[tone];
 }
-function glass(interactive = false, style = "regular") {
-	return {
-		type: "glass",
-		style,
-		tint: "surface",
-		interactive
-	};
-}
 function iconButton(name, onClick, options = {}) {
 	const size = Math.max(28, options.size ?? 28);
 	const iconSize = options.strong ? Math.min(18, Math.round(size * .54)) : 15;
 	const inline = SVG_BODIES[name];
 	const busy = Boolean(options.spin);
-	const disabled = Boolean(options.disabled) && !busy;
-	const iconNode = busy ? h("Icon", {
+	const disabled = Boolean(options.disabled || busy);
+	const animateSpin = busy && !prefersReducedMotion();
+	const iconNode = animateSpin ? h("Icon", {
 		...inline ? { svg: SVG_OPEN + inline + "</svg>" } : { name: ICON_NAMES[name] },
 		width: iconSize,
 		height: iconSize,
@@ -376,34 +402,106 @@ function iconButton(name, onClick, options = {}) {
 		center: true,
 		label: options.label ?? options.tooltip ?? name,
 		disabled,
+		dimDisabled: !animateSpin,
+		focusRingColor: "text",
 		tooltip: options.tooltip,
-		tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 focus-visible:bg-surfacePressed ${disabled || busy ? "" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
-		...disabled || busy ? {} : { onClick }
+		tw: `${options.strong ? "rounded-xl bg-surface" : "rounded-lg"} shrink-0 ${disabled ? "cursor-default" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed"}`,
+		...disabled ? {} : { onClick }
 	}, iconNode);
 }
+function segments(options) {
+	const { key, label, items, width, disabled = false } = options;
+	const selected = items.findIndex((item) => item.value === options.value);
+	return h("SegmentedBase", {
+		key,
+		label,
+		value: selected,
+		disabled,
+		onChange: (index) => {
+			const item = items[index];
+			if (item && !disabled) options.onChange(item.value);
+		}
+	}, h("Part", {
+		name: "track",
+		tw: "p-0.5 rounded-md border border-border bg-surface"
+	}, ...items.map((item, index) => {
+		const active = index === selected;
+		return h("Part", {
+			name: "segment",
+			index,
+			label: item.label,
+			width,
+			height: 24,
+			focusRingColor: "text",
+			focusRingOffset: 0,
+			tw: `rounded px-1 ${active ? "bg-text" : ""} ${disabled ? "" : active ? "cursor-pointer hover:opacity-90 active:opacity-80" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`
+		}, T(item.label, {
+			tw: "text-[11px] font-medium truncate",
+			textColor: active ? "background" : "text"
+		}));
+	})));
+}
+function actionButton(key, label, onClick, disabled = false, kind = "primary") {
+	const primary = kind === "primary";
+	const ink = primary ? "background" : kind === "danger" ? "danger" : "text";
+	return h("ButtonBase", {
+		key,
+		label,
+		disabled,
+		height: 30,
+		focusRingColor: "text",
+		tw: `px-3 rounded-md border gap-1.5 ${primary ? "bg-text border-text min-w-[82px]" : "border-border"} ${disabled ? "" : primary ? "cursor-pointer hover:opacity-90 active:opacity-80" : "cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"}`,
+		...disabled ? {} : { onClick }
+	}, kind === "danger" ? Icon("trash", 13, ink) : null, T(label, {
+		tw: "text-[12px] font-medium",
+		textColor: ink
+	}));
+}
 var darkQuery;
-function prefersDark() {
+var motionQuery;
+var onMediaChange = () => $metrix.invalidate();
+function bindMediaListeners() {
+	const media = globalThis.matchMedia;
 	if (darkQuery === void 0) {
-		const media = globalThis.matchMedia;
 		darkQuery = media ? media("(prefers-color-scheme: dark)") : null;
-		darkQuery?.addEventListener?.("change", () => $metrix.invalidate());
+		darkQuery?.addEventListener?.("change", onMediaChange);
 	}
+	if (motionQuery === void 0) {
+		const rawMotion = media ? media("(prefers-reduced-motion: reduce)") : null;
+		motionQuery = rawMotion && rawMotion !== darkQuery ? rawMotion : null;
+		motionQuery?.addEventListener?.("change", onMediaChange);
+	}
+}
+function unbindMediaListeners() {
+	darkQuery?.removeEventListener?.("change", onMediaChange);
+	motionQuery?.removeEventListener?.("change", onMediaChange);
+	darkQuery = void 0;
+	motionQuery = void 0;
+}
+function prefersDark() {
+	bindMediaListeners();
 	return darkQuery?.matches ?? true;
 }
+function prefersReducedMotion() {
+	bindMediaListeners();
+	return motionQuery?.matches ?? false;
+}
 function panel(width, height, look, children, extraProps = {}) {
-	const root = {
+	const shell = {
 		preferredWidth: width,
 		...height !== null ? { preferredHeight: height } : {},
-		safeArea: true,
-		...look ? { material: glass(false, "clear") } : {},
-		tw: "size-full min-w-0 min-h-0 text-text",
+		tw: "size-full min-w-0 min-h-0 bg-background text-text",
 		...extraProps
 	};
-	if (!look) return h("Column", root, ...children);
-	return h("Column", root, h("Themed", {
-		theme: prefersDark() ? look.dark : look.light,
+	const body = h("Column", {
+		safeArea: true,
 		tw: "size-full min-w-0 min-h-0"
-	}, ...children));
+	}, ...children);
+	if (!look) return h("Column", shell, body);
+	return h("Themed", {
+		theme: prefersDark() ? look.dark : look.light,
+		...shell
+	}, body);
 }
 function topbar(title, status, actions = [], leading = [], badge, titleLeading) {
 	const hasLeading = leading.some((item) => Boolean(item));
@@ -421,35 +519,38 @@ function divider(inset = 16) {
 }
 function usageBar(used, tone, elapsed = null) {
 	return h("Box", {
-		height: 6,
+		height: 5,
 		fillWidth: true
 	}, h("Box", {
 		absolute: true,
 		top: 0,
 		left: 0,
-		height: 6,
-		radius: 3,
+		height: 5,
 		widthPercent: 100,
-		background: "textMuted",
-		opacity: .18
+		background: "text",
+		opacity: .14
 	}), used > 0 ? h("Box", {
 		absolute: true,
 		top: 0,
 		left: 0,
-		height: 6,
-		radius: 3,
-		widthPercent: Math.max(1.5, Math.min(100, used)),
+		height: 5,
+		widthPercent: Math.max(1, Math.min(100, used)),
 		background: toneToken(tone)
 	}) : null, elapsed === null ? null : h("Box", {
 		absolute: true,
-		top: -2,
-		height: 10,
-		width: 2,
-		radius: 1,
-		leftPercent: Math.max(0, Math.min(99, elapsed)),
-		background: "text",
-		opacity: .45
-	}));
+		top: -3,
+		height: 11,
+		width: 3,
+		leftPercent: Math.max(0, Math.min(97, elapsed)),
+		background: "background"
+	}, h("Box", {
+		absolute: true,
+		top: 0,
+		left: 1,
+		width: 1,
+		height: 11,
+		background: "textMuted"
+	})));
 }
 function errorText(error) {
 	if (error instanceof Error) return error.message;
@@ -460,7 +561,7 @@ function freshness(updatedAt, interval, lang) {
 	return {
 		stale,
 		text: updatedAt ? `${stale ? t(lang, "数据已过期 · ", "Stale · ") : ""}${ago(updatedAt, lang)}` : t(lang, "尚未更新", "Not updated yet"),
-		tooltip: updatedAt ? new Date(updatedAt).toLocaleString() : "",
+		tooltip: updatedAt ? formatDateTime(updatedAt, lang) : "",
 		time: updatedAt ? clock(updatedAt) : "—"
 	};
 }
@@ -559,8 +660,7 @@ function formatAmount(value, unit = "USD") {
 	return symbol ? `${symbol}${formatted}` : `${formatted} ${unit.trim() || "USD"}`;
 }
 function formatDateShort(ts) {
-	const d = new Date(ts);
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+	return formatDate(ts);
 }
 function parseWindowSpan(raw) {
 	const s = raw.trim().toLowerCase();
@@ -673,7 +773,7 @@ function readRelayTokens() {
 		return {};
 	}
 }
-async function writeRelayTokens(tokens) {
+async function writeRelayTokens(tokens, lang = currentLang()) {
 	const clean = {};
 	for (const [k, v] of Object.entries(tokens)) {
 		const trimmed = v.trim();
@@ -684,11 +784,11 @@ async function writeRelayTokens(tokens) {
 		return;
 	}
 	const encoded = JSON.stringify(clean);
-	if (new TextEncoder().encode(encoded).byteLength > MAX_SECRET_BYTES) throw new Error("中转站密钥总大小超出系统钥匙串上限（2560 字节）");
-	if (typeof $metrix.setSecret !== "function") throw new Error("当前 Metrix.Bar 版本不支持保存密钥");
+	if (new TextEncoder().encode(encoded).byteLength > MAX_SECRET_BYTES) throw new RangeError(t(lang, "中转站密钥总大小超出系统钥匙串上限（2560 字节）", "Relay keys exceed the system keychain limit (2560 bytes)"));
+	if (typeof $metrix.setSecret !== "function") throw new Error(t(lang, "当前 Metrix.Bar 版本不支持保存密钥", "This Metrix.Bar version does not support saving secrets"));
 	await $metrix.setSecret(RELAY_TOKENS_SECRET, encoded);
 }
-async function queryJson(baseUrl, path, headers, timeoutMs = 12e3) {
+async function queryJson(baseUrl, path, headers, lang, timeoutMs = 12e3) {
 	const response = await fetchWithTimeout(`${baseUrl}${path.startsWith("/") ? path : `/${path}`}`, {
 		method: "GET",
 		headers
@@ -702,15 +802,15 @@ async function queryJson(baseUrl, path, headers, timeoutMs = 12e3) {
 	if (!response.ok) {
 		const errObj = json?.error;
 		const message = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json?.message) ?? readText$1(json?.detail);
-		throw new Error(message ? `HTTP ${response.status}：${message}` : `HTTP ${response.status}`);
+		throw new Error(message ? t(lang, `HTTP ${response.status}：${message}`, `HTTP ${response.status}: ${message}`) : `HTTP ${response.status}`);
 	}
-	if (!json) throw new Error("接口未返回有效 JSON，请检查地址与路径");
+	if (!json) throw new Error(t(lang, "接口未返回有效 JSON，请检查地址与路径", "Endpoint did not return valid JSON. Check the URL and path."));
 	return json;
 }
-function parseSub2Api(relay, json) {
+function parseSub2Api(relay, json, lang = currentLang()) {
 	if (json.error || json.isValid === false) {
 		const errObj = json.error;
-		const msg = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json.message) ?? "API Key 无效或查询失败";
+		const msg = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json.message) ?? t(lang, "API Key 无效或查询失败", "Invalid API key or request failed");
 		throw new Error(msg);
 	}
 	const unit = readText$1(json.unit) ?? "USD";
@@ -843,7 +943,7 @@ function parseSub2Api(relay, json) {
 		});
 	}
 	const remaining = asNumber$1(json.remaining ?? json.balance);
-	if (remaining === void 0) throw new Error("sub2api 未返回余额数据");
+	if (remaining === void 0) throw new Error(t(lang, "sub2api 未返回余额数据", "sub2api returned no balance data"));
 	if (plan === "钱包余额") plan = void 0;
 	extras.push({
 		id: "balance",
@@ -858,12 +958,12 @@ function parseSub2Api(relay, json) {
 		extras
 	});
 }
-function parseNewApiSubscriptionPayload(relay, json, usedUsd) {
+function parseNewApiSubscriptionPayload(relay, json, usedUsd, lang) {
 	const errObj = json.error;
 	const err = (typeof errObj === "object" ? readText$1(errObj?.message) : readText$1(errObj)) ?? readText$1(json.message);
 	if (err) throw new Error(err);
 	const total = asNumber$1(json.hard_limit_usd) ?? asNumber$1(json.soft_limit_usd) ?? asNumber$1(json.system_hard_limit_usd);
-	if (total === void 0) throw new Error("未返回订阅额度");
+	if (total === void 0) throw new Error(t(lang, "未返回订阅额度", "No subscription quota returned"));
 	const windows = [];
 	const extras = [];
 	if (usedUsd !== void 0 && total > 0) {
@@ -916,9 +1016,9 @@ function scaleTokenUsageAmount(value, useQuotaUnits) {
 	if (value === void 0) return void 0;
 	return useQuotaUnits ? value / NEWAPI_QUOTA_PER_USD : value;
 }
-function parseNewApiBody(relay, json, subscriptionUsedUsd) {
-	if (isNewApiSubscriptionShape(json)) return parseNewApiSubscriptionPayload(relay, json, subscriptionUsedUsd);
-	if (!(json.success === true || json.code === true)) throw new Error(readText$1(json.message) ?? "查询失败");
+function parseNewApiBody(relay, json, subscriptionUsedUsd, lang = currentLang()) {
+	if (isNewApiSubscriptionShape(json)) return parseNewApiSubscriptionPayload(relay, json, subscriptionUsedUsd, lang);
+	if (!(json.success === true || json.code === true)) throw new Error(readText$1(json.message) ?? t(lang, "查询失败", "Request failed"));
 	const data = json.data ?? {};
 	const windows = [];
 	const extras = [];
@@ -996,8 +1096,8 @@ function parseNewApiBody(relay, json, subscriptionUsedUsd) {
 	}
 	const quota = asNumber$1(data.quota);
 	const usedQuota = asNumber$1(data.used_quota);
-	if (quota === void 0 && usedQuota === void 0) throw new Error("未返回账户额度信息");
-	if (!(data.status === void 0 || data.status === null || data.status === 1)) throw new Error("账户已被禁用");
+	if (quota === void 0 && usedQuota === void 0) throw new Error(t(lang, "未返回账户额度信息", "No account quota returned"));
+	if (!(data.status === void 0 || data.status === null || data.status === 1)) throw new Error(t(lang, "账户已被禁用", "Account is disabled"));
 	const group = readText$1(data.group);
 	const plan = group && group.toLowerCase() !== "default" ? group : void 0;
 	if (quota !== void 0) extras.push({
@@ -1021,14 +1121,14 @@ function parseNewApiBody(relay, json, subscriptionUsedUsd) {
 		extras
 	});
 }
-function parseOpenRouterPayload(relay, json, creditsJson) {
+function parseOpenRouterPayload(relay, json, creditsJson, lang = currentLang()) {
 	if (json.error) {
 		const errObj = json.error;
 		const msg = typeof errObj === "object" ? readText$1(errObj.message) : readText$1(errObj);
-		throw new Error(msg ?? "OpenRouter 查询失败");
+		throw new Error(msg ?? t(lang, "OpenRouter 查询失败", "OpenRouter request failed"));
 	}
 	const data = json.data;
-	if (!data || typeof data !== "object") throw new Error("OpenRouter 未返回有效数据");
+	if (!data || typeof data !== "object") throw new Error(t(lang, "OpenRouter 未返回有效数据", "OpenRouter returned no valid data"));
 	const windows = [];
 	const extras = [];
 	if (data.total_credits !== void 0 || data.total_usage !== void 0) {
@@ -1113,8 +1213,8 @@ function parseOpenRouterPayload(relay, json, creditsJson) {
 		extras
 	});
 }
-function parseGenericPayload(relay, json) {
-	if ((json.is_active ?? json.isValid ?? true) === false) throw new Error(readText$1(json.message) ?? "API Key 无效");
+function parseGenericPayload(relay, json, lang = currentLang()) {
+	if ((json.is_active ?? json.isValid ?? true) === false) throw new Error(readText$1(json.message) ?? t(lang, "API Key 无效", "Invalid API key"));
 	const quota = json.quota && typeof json.quota === "object" ? json.quota : {};
 	const unit = readText$1(json.unit) ?? readText$1(quota.unit) ?? "USD";
 	const remaining = asNumber$1(json.remaining ?? quota.remaining ?? json.balance);
@@ -1155,7 +1255,7 @@ function parseGenericPayload(relay, json) {
 		value: extraText,
 		tone: "muted"
 	});
-	if (!windows.length && !extras.length) throw new Error("未解析到余额或额度字段");
+	if (!windows.length && !extras.length) throw new Error(t(lang, "未解析到余额或额度字段", "No balance or quota fields found"));
 	return buildRelayUsage(relay, {
 		plan: readText$1(json.planName),
 		windows,
@@ -1176,19 +1276,19 @@ function buildRelayUsage(relay, data) {
 		extras: data.extras.length ? data.extras : void 0
 	};
 }
-async function fetchNewApiSubscriptionUsage(baseUrl, headers) {
+async function fetchNewApiSubscriptionUsage(baseUrl, headers, lang) {
 	try {
-		const totalUsage = asNumber$1((await queryJson(baseUrl, "/dashboard/billing/usage", headers, 1e4)).total_usage);
+		const totalUsage = asNumber$1((await queryJson(baseUrl, "/dashboard/billing/usage", headers, lang, 1e4)).total_usage);
 		return totalUsage !== void 0 ? totalUsage / 100 : void 0;
 	} catch {
 		return;
 	}
 }
-async function fetchRelay(relay, token) {
+async function fetchRelay(relay, token, lang = currentLang()) {
 	const cleanToken = token.trim();
-	if (!cleanToken) throw new Error("未配置 API Key");
+	if (!cleanToken) throw new Error(t(lang, "未配置 API Key", "API key not configured"));
 	const parsed = normalizeRelayUrl(relay.baseUrl, relay.type);
-	if (!parsed) throw new Error("中转站地址无效");
+	if (!parsed) throw new Error(t(lang, "中转站地址无效", "Invalid relay URL"));
 	const path = normalizeRelayPath(relay.path, relay.type);
 	const headers = {
 		Authorization: `Bearer ${cleanToken}`,
@@ -1201,32 +1301,32 @@ async function fetchRelay(relay, token) {
 	const subHeaders = { ...headers };
 	delete subHeaders["New-Api-User"];
 	try {
-		const json = await queryJson(parsed.baseUrl, path, headers);
+		const json = await queryJson(parsed.baseUrl, path, headers, lang);
 		switch (relay.type) {
-			case "sub2api": return parseSub2Api(relay, json);
+			case "sub2api": return parseSub2Api(relay, json, lang);
 			case "newapi":
-				if (isNewApiSubscriptionShape(json)) return parseNewApiBody(relay, json, await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders));
-				return parseNewApiBody(relay, json);
+				if (isNewApiSubscriptionShape(json)) return parseNewApiBody(relay, json, await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders, lang), lang);
+				return parseNewApiBody(relay, json, void 0, lang);
 			case "openrouter": {
 				const data = json.data ?? {};
 				let creditsJson;
 				if (data.total_credits === void 0 && data.total_usage === void 0 && data.limit == null && data.limit_remaining == null) try {
-					creditsJson = await queryJson(parsed.baseUrl, "/api/v1/credits", headers, 8e3);
+					creditsJson = await queryJson(parsed.baseUrl, "/api/v1/credits", headers, lang, 8e3);
 				} catch {}
-				return parseOpenRouterPayload(relay, json, creditsJson);
+				return parseOpenRouterPayload(relay, json, creditsJson, lang);
 			}
-			case "generic": return parseGenericPayload(relay, json);
+			case "generic": return parseGenericPayload(relay, json, lang);
 		}
 	} catch (firstError) {
 		if (relay.type === "newapi" && path !== "/dashboard/billing/subscription") try {
-			return parseNewApiBody(relay, await queryJson(parsed.baseUrl, "/dashboard/billing/subscription", subHeaders), await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders));
+			return parseNewApiBody(relay, await queryJson(parsed.baseUrl, "/dashboard/billing/subscription", subHeaders, lang), await fetchNewApiSubscriptionUsage(parsed.baseUrl, subHeaders, lang), lang);
 		} catch {}
 		throw firstError;
 	}
 }
-async function loadRelay(relay, token) {
+async function loadRelay(relay, token, lang = currentLang()) {
 	try {
-		return await fetchRelay(relay, token);
+		return await fetchRelay(relay, token, lang);
 	} catch (error) {
 		return {
 			id: relayProviderId(relay.id),
@@ -1237,7 +1337,7 @@ async function loadRelay(relay, token) {
 			relayId: relay.id,
 			relayType: relay.type,
 			windows: [],
-			error: errorText(error)
+			error: sanitizeErrorText(errorText(error), token ? [token] : [])
 		};
 	}
 }
@@ -1321,14 +1421,20 @@ var USAGE_URLS = {
 	gemini: "https://gemini.google.com",
 	grok: "https://grok.com"
 };
-var PROVIDER_HINTS = {
-	claude: "运行 claude 登录或在设置中粘贴凭据",
-	codex: "运行 codex login",
-	gemini: "运行 gemini 登录",
-	grok: "运行 grok 登录"
-};
+function providerHint(id, lang) {
+	switch (id) {
+		case "claude": return t(lang, "运行 claude 登录或在设置中粘贴凭据", "Run claude to sign in or paste credentials in settings");
+		case "codex": return t(lang, "运行 codex login", "Run codex login");
+		case "gemini": return t(lang, "运行 gemini 登录", "Run gemini to sign in");
+		case "grok": return t(lang, "运行 grok 登录", "Run grok to sign in");
+	}
+}
 var claudeCache;
 var codexCache;
+function clearBuiltinCaches() {
+	claudeCache = void 0;
+	codexCache = void 0;
+}
 function asNumber(value) {
 	if (value === null || value === void 0 || value === "") return void 0;
 	const n = typeof value === "string" ? Number(value) : value;
@@ -1357,36 +1463,37 @@ function formatCodexPlan(raw) {
 	if (!key) return void 0;
 	return CODEX_PLANS[key] ?? key.split("_").filter(Boolean).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
 }
-async function readFileText(path) {
+async function readFileText(path, lang) {
 	if (typeof $metrix.readFile === "function") {
 		const text = await $metrix.readFile(path);
-		if (!text.trim()) throw new Error(`空文件：${path}`);
+		if (!text.trim()) throw new Error(t(lang, `空文件：${path}`, `Empty file: ${path}`));
 		return text;
 	}
 	if ($metrix.files && typeof $metrix.files.read === "function") {
 		const bytes = await $metrix.files.read(path, { length: 1048576 });
 		const text = new TextDecoder().decode(bytes);
-		if (!text.trim()) throw new Error(`空文件：${path}`);
+		if (!text.trim()) throw new Error(t(lang, `空文件：${path}`, `Empty file: ${path}`));
 		return text;
 	}
 	throw new Error(`ENOENT: ${path}`);
 }
-async function readJSONFile(path) {
-	const text = await readFileText(path);
+async function readJSONFile(path, lang) {
+	const text = await readFileText(path, lang);
 	return JSON.parse(text);
 }
-async function requestJSON(url, init, rateLimitMessage) {
+async function requestJSON(url, init, lang, rateLimitMessage, secrets = []) {
 	const response = await fetchWithTimeout(url, init, 15e3);
 	if (response.status === 429 && rateLimitMessage) throw new Error(rateLimitMessage);
 	if (!response.ok) {
 		const body = await response.text().catch(() => "");
-		throw new Error(`HTTP ${response.status}${body ? `：${body.slice(0, 120)}` : ""}`);
+		const snippet = body ? sanitizeErrorText(body, secrets).slice(0, 120) : "";
+		throw new Error(`HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`);
 	}
 	return await response.json();
 }
-function providerError(id, error) {
-	const message = errorText(error);
-	const missing = /ENOENT|空文件|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|未配置凭据/i.test(message);
+function providerError(id, error, lang, secrets = []) {
+	const message = sanitizeErrorText(errorText(error), secrets);
+	const missing = /ENOENT|空文件|empty file|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|not signed in|未配置凭据|credentials not configured/i.test(message);
 	return {
 		id,
 		kind: "builtin",
@@ -1394,8 +1501,8 @@ function providerError(id, error) {
 		url: USAGE_URLS[id],
 		status: missing ? "missing" : "error",
 		windows: [],
-		error: missing ? "尚未登录" : message,
-		hint: PROVIDER_HINTS[id]
+		error: missing ? t(lang, "尚未登录", "Not signed in") : message,
+		hint: providerHint(id, lang)
 	};
 }
 function parseClaude(raw) {
@@ -1419,14 +1526,14 @@ function parseClaude(raw) {
 		return;
 	}
 }
-async function readClaudeRaw(credPath) {
+async function readClaudeRaw(credPath, lang) {
 	try {
 		const secret = $metrix.secret("claude");
 		if (secret && secret.trim()) return { raw: secret };
 	} catch {}
 	let fileText = "";
 	if (credPath.trim()) try {
-		fileText = await readFileText(credPath.trim());
+		fileText = await readFileText(credPath.trim(), lang);
 	} catch {}
 	if (fileText) {
 		const isDefault = [DEFAULT_CLAUDE_PATH, DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`)].includes(credPath.trim());
@@ -1453,7 +1560,7 @@ async function readClaudeRaw(credPath) {
 					accessOnly: true
 				};
 				const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
-				message ??= renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN;
+				message ??= errorLabel(renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN, lang);
 			} catch {}
 		}
 	}
@@ -1461,13 +1568,13 @@ async function readClaudeRaw(credPath) {
 		raw: fileText,
 		message
 	};
-	throw new Error(message ?? "未配置凭据");
+	throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
 }
 function isLive(cred) {
 	return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 6e4);
 }
-async function refreshClaude(cred) {
-	if (!cred.refresh) throw new Error(SIGN_IN_AGAIN);
+async function refreshClaude(cred, lang, secrets) {
+	if (!cred.refresh) throw new Error(errorLabel(SIGN_IN_AGAIN, lang));
 	const data = await requestJSON("https://platform.claude.com/v1/oauth/token", {
 		method: "POST",
 		headers: {
@@ -1479,18 +1586,21 @@ async function refreshClaude(cred) {
 			refresh_token: cred.refresh,
 			client_id: CLAUDE_CLIENT_ID
 		})
-	});
+	}, lang, void 0, secrets);
 	const access = readText(data.access_token);
-	if (!access) throw new Error("凭据刷新失败");
+	if (!access) throw new Error(t(lang, "凭据刷新失败", "Failed to refresh credentials"));
+	secrets.push(access);
+	const nextRefresh = readText(data.refresh_token) ?? cred.refresh;
+	if (nextRefresh) secrets.push(nextRefresh);
 	return {
 		access,
-		refresh: readText(data.refresh_token) ?? cred.refresh,
+		refresh: nextRefresh,
 		expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1e3,
 		plan: cred.plan
 	};
 }
-async function readClaudeStatusLine() {
-	const data = await readJSONFile("~/.cache/claude-code/rate-limits.json").catch(() => void 0);
+async function readClaudeStatusLine(lang) {
+	const data = await readJSONFile("~/.cache/claude-code/rate-limits.json", lang).catch(() => void 0);
 	const now = Date.now();
 	const updatedAt = asTime(data?.updated_at);
 	const windows = [];
@@ -1515,17 +1625,19 @@ async function readClaudeStatusLine() {
 		windows
 	};
 }
-async function fetchClaude(options = {}) {
-	if (options.claudeStatusLine) return readClaudeStatusLine();
-	const { raw, accessOnly, message } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH);
+async function fetchClaude(options, lang, secrets) {
+	if (options.claudeStatusLine) return readClaudeStatusLine(lang);
+	const { raw, accessOnly, message } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
 	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
-	if (!cred) throw new Error(message ?? "凭据格式无效");
+	if (!cred) throw new Error(message ?? t(lang, "凭据格式无效", "Invalid credentials format"));
+	secrets.push(cred.access);
+	if (cred.refresh) secrets.push(cred.refresh);
 	if (accessOnly) cred = {
 		...cred,
 		refresh: void 0
 	};
 	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
-		cred = await refreshClaude(cred).catch((error) => {
+		cred = await refreshClaude(cred, lang, secrets).catch((error) => {
 			throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
 		});
 		claudeCache = {
@@ -1537,15 +1649,15 @@ async function fetchClaude(options = {}) {
 		Authorization: `Bearer ${access}`,
 		"anthropic-beta": "oauth-2025-04-20",
 		Accept: "application/json"
-	} }, "Anthropic 正在限流，请稍后重试");
+	} }, lang, t(lang, "Anthropic 正在限流，请稍后重试", "Anthropic is rate limiting requests. Try again later."), secrets);
 	let data;
 	try {
 		data = await load(cred.access);
 	} catch (error) {
 		if (!/HTTP 401/.test(errorText(error))) throw error;
-		if (!cred.refresh) throw new Error(message ?? "登录已过期，请运行 claude 重新登录");
+		if (!cred.refresh) throw new Error(message ?? errorLabel("登录已过期，请运行 claude 重新登录", lang));
 		try {
-			cred = await refreshClaude(cred);
+			cred = await refreshClaude(cred, lang, secrets);
 			claudeCache = {
 				source: raw,
 				value: cred
@@ -1588,7 +1700,7 @@ async function fetchClaude(options = {}) {
 		value: `${formatCents(extraUsed)} / ${formatCents(extraLimit)}`,
 		remainingValue: `${formatCents(Math.max(0, extraLimit - extraUsed))} / ${formatCents(extraLimit)}`
 	});
-	if (!windows.length && !extras.length) throw new Error("Claude 未返回配额");
+	if (!windows.length && !extras.length) throw new Error(t(lang, "Claude 未返回配额", "Claude returned no quota data"));
 	return {
 		id: "claude",
 		kind: "builtin",
@@ -1600,8 +1712,8 @@ async function fetchClaude(options = {}) {
 		extras: extras.length ? extras : void 0
 	};
 }
-async function refreshCodex(cred) {
-	if (!cred.refresh) throw new Error("Codex 登录已过期，运行 codex login");
+async function refreshCodex(cred, lang, secrets) {
+	if (!cred.refresh) throw new Error(t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."));
 	const data = await requestJSON("https://auth.openai.com/oauth/token", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -1611,12 +1723,15 @@ async function refreshCodex(cred) {
 			refresh_token: cred.refresh,
 			scope: "openid profile email"
 		})
-	});
+	}, lang, void 0, secrets);
 	const access = readText(data.access_token);
-	if (!access) throw new Error("Codex 刷新失败，运行 codex login");
+	if (!access) throw new Error(t(lang, "Codex 刷新失败，运行 codex login", "Codex token refresh failed. Run codex login."));
+	secrets.push(access);
+	const nextRefresh = readText(data.refresh_token) ?? cred.refresh;
+	if (nextRefresh) secrets.push(nextRefresh);
 	return {
 		access,
-		refresh: readText(data.refresh_token) ?? cred.refresh,
+		refresh: nextRefresh,
 		expiresAt: Date.now() + (asNumber(data.expires_in) ?? 3600) * 1e3
 	};
 }
@@ -1640,23 +1755,25 @@ function parseCodexRateLimit(rate, prefix, name) {
 	}
 	return out;
 }
-async function fetchCodex(options = {}) {
-	const tokens = (await readJSONFile((options.codexAuth || DEFAULT_CODEX_PATH).trim() || DEFAULT_CODEX_PATH)).tokens ?? {};
+async function fetchCodex(options, lang, secrets) {
+	const tokens = (await readJSONFile((options.codexAuth || DEFAULT_CODEX_PATH).trim() || DEFAULT_CODEX_PATH, lang)).tokens ?? {};
 	const access = readText(tokens.access_token);
 	const account = readText(tokens.account_id);
-	if (!access) throw new Error("Codex 凭据不完整，运行 codex login");
+	if (!access) throw new Error(t(lang, "Codex 凭据不完整，运行 codex login", "Incomplete Codex credentials. Run codex login."));
 	const source = JSON.stringify(tokens);
 	let cred = codexCache?.source === source ? codexCache.value : {
 		access,
 		refresh: readText(tokens.refresh_token)
 	};
+	secrets.push(cred.access);
+	if (cred.refresh) secrets.push(cred.refresh);
 	const load = async (token) => {
 		const headers = {
 			Authorization: `Bearer ${token}`,
 			Accept: "application/json"
 		};
 		if (account) headers["ChatGPT-Account-Id"] = account;
-		return requestJSON("https://chatgpt.com/backend-api/wham/usage", { headers }, "ChatGPT 正在限流，请稍后重试");
+		return requestJSON("https://chatgpt.com/backend-api/wham/usage", { headers }, lang, t(lang, "ChatGPT 正在限流，请稍后重试", "ChatGPT is rate limiting requests. Try again later."), secrets);
 	};
 	let data;
 	try {
@@ -1664,10 +1781,10 @@ async function fetchCodex(options = {}) {
 	} catch (error) {
 		const message = errorText(error);
 		if (!/HTTP 401/.test(message)) {
-			if (/HTTP 403/.test(message)) throw new Error("Codex 登录已过期，运行 codex login");
+			if (/HTTP 403/.test(message)) throw new Error(t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."));
 			throw error;
 		}
-		cred = await refreshCodex(cred);
+		cred = await refreshCodex(cred, lang, secrets);
 		codexCache = {
 			source,
 			value: cred
@@ -1700,7 +1817,7 @@ async function fetchCodex(options = {}) {
 			});
 		}
 	}
-	if (!windows.length && !extras.length) throw new Error("Codex 未返回配额");
+	if (!windows.length && !extras.length) throw new Error(t(lang, "Codex 未返回配额", "Codex returned no quota data"));
 	return {
 		id: "codex",
 		kind: "builtin",
@@ -1712,12 +1829,13 @@ async function fetchCodex(options = {}) {
 		extras: extras.length ? extras : void 0
 	};
 }
-async function fetchGemini() {
-	const file = await readJSONFile("~/.gemini/oauth_creds.json");
+async function fetchGemini(_options, lang, secrets) {
+	const file = await readJSONFile("~/.gemini/oauth_creds.json", lang);
 	const access = readText(file.access_token);
-	if (!access) throw new Error("Gemini 凭据不完整，运行 gemini");
+	if (!access) throw new Error(t(lang, "Gemini 凭据不完整，运行 gemini", "Incomplete Gemini credentials. Run gemini."));
+	secrets.push(access);
 	const expiry = asTime(file.expiry_date);
-	if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+	if (expiry && expiry < Date.now()) throw new Error(t(lang, "登录已过期", "Session expired"));
 	const headers = {
 		Authorization: `Bearer ${access}`,
 		"Content-Type": "application/json",
@@ -1730,7 +1848,7 @@ async function fetchGemini() {
 			method: "POST",
 			headers,
 			body: "{}"
-		});
+		}, lang, void 0, secrets);
 		const projectValue = assist.cloudaicompanionProject;
 		if (typeof projectValue === "string") project = projectValue;
 		else if (projectValue && typeof projectValue === "object") project = readText(projectValue.id) ?? project;
@@ -1741,7 +1859,7 @@ async function fetchGemini() {
 		method: "POST",
 		headers,
 		body: JSON.stringify(project ? { project } : {})
-	});
+	}, lang, void 0, secrets);
 	const buckets = Array.isArray(quota.buckets) ? quota.buckets : [];
 	const windows = [];
 	for (const raw of buckets) {
@@ -1755,7 +1873,7 @@ async function fetchGemini() {
 			resetsAt: asTime(bucket.resetTime)
 		});
 	}
-	if (!windows.length) throw new Error("Gemini 未返回配额");
+	if (!windows.length) throw new Error(t(lang, "Gemini 未返回配额", "Gemini returned no quota data"));
 	windows.sort((a, b) => b.used - a.used);
 	return {
 		id: "gemini",
@@ -1767,8 +1885,8 @@ async function fetchGemini() {
 		windows
 	};
 }
-async function fetchGrok() {
-	const file = await readJSONFile("~/.grok/auth.json");
+async function fetchGrok(_options, lang, secrets) {
+	const file = await readJSONFile("~/.grok/auth.json", lang);
 	let entry;
 	for (const [scope, value] of Object.entries(file)) {
 		if (!value || typeof value !== "object") continue;
@@ -1777,17 +1895,18 @@ async function fetchGrok() {
 		if (scope.startsWith("https://auth.x.ai") || scope.includes("/sign-in")) entry = item;
 	}
 	const access = readText(entry?.key);
-	if (!access) throw new Error("Grok 凭据不完整，运行 grok 登录");
+	if (!access) throw new Error(t(lang, "Grok 凭据不完整，运行 grok 登录", "Incomplete Grok credentials. Run grok to sign in."));
+	secrets.push(access);
 	const expiry = asTime(entry?.expires_at);
-	if (expiry && expiry < Date.now()) throw new Error("登录已过期");
+	if (expiry && expiry < Date.now()) throw new Error(t(lang, "登录已过期", "Session expired"));
 	const data = await requestJSON("https://cli-chat-proxy.grok.com/v1/billing?format=credits", { headers: {
 		Authorization: `Bearer ${access}`,
 		"X-XAI-Token-Auth": "xai-grok-cli",
 		Accept: "application/json"
-	} });
+	} }, lang, void 0, secrets);
 	const config = data.config ?? {};
 	const used = asNumber(config.creditUsagePercent);
-	if (used === void 0) throw new Error("Grok 未返回配额");
+	if (used === void 0) throw new Error(t(lang, "Grok 未返回配额", "Grok returned no quota data"));
 	const period = config.currentPeriod ?? {};
 	const start = asTime(period.start);
 	const end = asTime(period.end) ?? asTime(config.billingPeriodEnd);
@@ -1813,15 +1932,16 @@ var FETCHERS = {
 	gemini: fetchGemini,
 	grok: fetchGrok
 };
-async function loadProvider(id, options = {}) {
+async function loadProvider(id, options = {}, lang = currentLang()) {
+	const secrets = [];
 	try {
-		return await FETCHERS[id](options);
+		return await FETCHERS[id](options, lang, secrets);
 	} catch (error) {
-		return providerError(id, error);
+		return providerError(id, error, lang, secrets);
 	}
 }
-async function loadAll(options = {}, relays = [], relayTokens = {}) {
-	return Promise.all([...BUILTIN_IDS.map((id) => loadProvider(id, options)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? ""))]);
+async function loadAll(options = {}, relays = [], relayTokens = {}, lang = currentLang()) {
+	return Promise.all([...BUILTIN_IDS.map((id) => loadProvider(id, options, lang)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang))]);
 }
 // src/history.ts
 var WEEK = 7 * DAY;
@@ -1989,9 +2109,8 @@ function forecastWindow(id, window, now = Date.now()) {
 }
 function sortByUrgency(pairs, now = Date.now()) {
 	const urgency = ({ item, window }) => {
-		const fc = forecastWindow(item.id, window, now);
-		if (!fc) return Number.POSITIVE_INFINITY;
-		return fc.full ? Number.NEGATIVE_INFINITY : fc.runsOutAt ?? Number.POSITIVE_INFINITY;
+		if (window.used >= 100) return Number.NEGATIVE_INFINITY;
+		return forecastWindow(item.id, window, now)?.runsOutAt ?? Number.POSITIVE_INFINITY;
 	};
 	return pairs.slice().sort((a, b) => urgency(a) - urgency(b) || b.window.used - a.window.used);
 }
@@ -2022,7 +2141,18 @@ var selectedWindows = {};
 var formPhase = "closed";
 var formDraft = null;
 var formError = "";
-var refreshGen = 0;
+var refreshVersion = 0;
+var resetVersion = 0;
+var refreshQueued = false;
+var lastCredKey = null;
+var itemVersions = /* @__PURE__ */ new Map();
+function readClaudeSecret() {
+	try {
+		return $metrix.secret("claude")?.trim() ?? "";
+	} catch {
+		return "";
+	}
+}
 function pendingBuiltin(id) {
 	return {
 		id,
@@ -2065,6 +2195,7 @@ function toggleDisplayMode() {
 	setDisplayMode(displayMode === "remaining" ? "used" : "remaining");
 }
 function syncInputs(inputs) {
+	setInputLanguage(inputs.lang);
 	if (inputs.displayMode === "used" || inputs.displayMode === "remaining") {
 		const inputMode = inputs.displayMode;
 		if (!storedDisplayMode || storedDisplayMode.fromInput !== inputMode) {
@@ -2086,6 +2217,34 @@ function syncInputs(inputs) {
 		claudeStatusLine: inputs.claudeStatusLine === true,
 		codexAuth: codexAuth || void 0
 	};
+	const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
+	if (lastCredKey !== null && lastCredKey !== credKey) {
+		lastCredKey = credKey;
+		resetBuiltinsForCredentialChange();
+	} else lastCredKey = credKey;
+}
+function resetBuiltinsForCredentialChange() {
+	resetVersion++;
+	refreshVersion++;
+	refreshQueued = false;
+	loading = false;
+	refreshingRelays.clear();
+	abortInflightRequests();
+	clearBuiltinCaches();
+	for (const id of BUILTIN_IDS) itemVersions.delete(id);
+	const relayItems = items.filter((item) => item.kind === "relay");
+	items = [...BUILTIN_IDS.map(pendingBuiltin), ...relayItems];
+	if (!relayItems.some((item) => item.status === "ok")) updatedAt = 0;
+	notchActivity = void 0;
+	notchAlerted = {};
+}
+function cancelInflight() {
+	resetVersion++;
+	refreshVersion++;
+	refreshQueued = false;
+	loading = false;
+	refreshingRelays.clear();
+	abortInflightRequests();
 }
 async function probeCapabilities() {
 	if (typeof $metrix.caniuse === "function") try {
@@ -2133,7 +2292,7 @@ function remind(item, window, key) {
 	if (item.url) notificationUrls.set(tag, item.url);
 	try {
 		const notice = new Notification(`${item.name} ${Math.round(window.used)}%`, {
-			body: window.resetsAt ? new Date(window.resetsAt).toLocaleString() : window.detail ?? "",
+			body: window.resetsAt ? formatDateTime(window.resetsAt, currentLang()) : window.detail ?? "",
 			tag
 		});
 		if (item.url) {
@@ -2197,43 +2356,81 @@ function mergeUsage(next, previous) {
 	return next;
 }
 async function refresh() {
-	if (loading) return;
+	if (loading) {
+		refreshQueued = true;
+		return;
+	}
 	loading = true;
-	const gen = ++refreshGen;
+	const version = ++refreshVersion;
+	const reset = resetVersion;
+	const lang = currentLang();
 	$metrix.invalidate();
 	try {
 		const relaySnapshot = [...relays];
 		const tokens = readRelayTokens();
-		const next = await loadAll(builtinOptions, relaySnapshot, tokens);
-		if (gen !== refreshGen) return;
-		await recordHistory(next.filter((item) => !item.reportedAt || item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt));
-		if (gen !== refreshGen) return;
-		alertWindows(next);
+		const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang);
+		if (reset !== resetVersion) return;
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
-		items = next.filter((item) => activeIds.has(item.id)).map((item) => mergeUsage(item, items.find((before) => before.id === item.id)));
-		for (const relay of relays) {
-			const pid = relayProviderId(relay.id);
-			if (!items.some((item) => item.id === pid)) items.push(pendingRelay(relay));
+		const freshNext = next.filter((item) => activeIds.has(item.id) && version >= (itemVersions.get(item.id) ?? 0));
+		await recordHistory(freshNext.filter((item) => !item.reportedAt || item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt));
+		if (reset !== resetVersion) return;
+		alertWindows(freshNext);
+		const freshById = new Map(freshNext.map((item) => [item.id, item]));
+		const nextItems = [];
+		for (const id of activeIds) {
+			const incomingItem = freshById.get(id);
+			const existing = items.find((before) => before.id === id);
+			if (incomingItem && version >= (itemVersions.get(id) ?? 0)) {
+				itemVersions.set(id, version);
+				nextItems.push(mergeUsage(incomingItem, existing));
+			} else if (existing) nextItems.push(existing);
+			else {
+				const relay = relays.find((r) => relayProviderId(r.id) === id);
+				if (relay) nextItems.push(pendingRelay(relay));
+			}
 		}
+		items = nextItems;
 		if (items.some((item) => item.status === "ok")) updatedAt = Date.now();
 	} finally {
-		loading = false;
-		$metrix.invalidate();
+		if (reset === resetVersion) {
+			loading = false;
+			if (refreshQueued) {
+				refreshQueued = false;
+				refresh();
+			} else $metrix.invalidate();
+		}
 	}
+}
+var refreshingRelays = /* @__PURE__ */ new Set();
+function relayRefreshing(relayId) {
+	return relays.some((relay) => relay.id === relayId && refreshingRelays.has(relay));
 }
 async function refreshRelay(relayId) {
 	const relay = relays.find((r) => r.id === relayId);
-	if (!relay) return;
-	const pid = relayProviderId(relay.id);
-	const result = await loadRelay(relay, readRelayTokens()[relay.id] ?? "");
-	if (!relays.some((r) => r.id === relayId)) return;
-	await recordHistory([result]);
-	alertWindows([result]);
-	const existing = items.find((item) => item.id === pid);
-	const merged = mergeUsage(result, existing);
-	items = existing ? items.map((item) => item.id === pid ? merged : item) : [...items, merged];
-	if (merged.status === "ok") updatedAt = Date.now();
+	if (!relay || refreshingRelays.has(relay)) return;
+	refreshingRelays.add(relay);
+	const version = ++refreshVersion;
+	const reset = resetVersion;
+	const lang = currentLang();
 	$metrix.invalidate();
+	try {
+		const pid = relayProviderId(relayId);
+		const result = await loadRelay(relay, readRelayTokens()[relay.id] ?? "", lang);
+		if (reset !== resetVersion || !relays.includes(relay)) return;
+		if (version < (itemVersions.get(pid) ?? 0)) return;
+		await recordHistory([result]);
+		if (reset !== resetVersion || !relays.includes(relay)) return;
+		if (version < (itemVersions.get(pid) ?? 0)) return;
+		alertWindows([result]);
+		itemVersions.set(pid, version);
+		const existing = items.find((item) => item.id === pid);
+		const merged = mergeUsage(result, existing);
+		items = existing ? items.map((item) => item.id === pid ? merged : item) : [...items, merged];
+		if (merged.status === "ok") updatedAt = Date.now();
+	} finally {
+		refreshingRelays.delete(relay);
+		$metrix.invalidate();
+	}
 }
 function openDetail(providerId) {
 	if (formPhase === "submitting") return;
@@ -2325,6 +2522,7 @@ function updateRelayDraft(patch) {
 	if (!formDraft || formPhase !== "editing") return;
 	formDraft = {
 		...formDraft,
+		confirmDelete: false,
 		...patch
 	};
 	formError = "";
@@ -2420,7 +2618,7 @@ async function submitRelayForm(lang = "en") {
 		await writeRelayTokens({
 			...tokens,
 			[id]: effectiveToken
-		});
+		}, lang);
 		let name = draft.name.trim();
 		if (!name && !existing?.name) name = await detectRelaySiteName(parsed.baseUrl, draft.type) ?? "";
 		const saved = {
@@ -2456,7 +2654,7 @@ async function submitRelayForm(lang = "en") {
 		refreshRelay(saved.id);
 		return true;
 	} catch (error) {
-		formError = errorText(error);
+		formError = error instanceof RangeError ? t(lang, "中转站密钥总大小超过 2560 字节", "Relay keys exceed the 2560-byte limit") : t(lang, "保存失败，请检查权限后重试", "Could not save the relay. Check permissions and retry.");
 		return false;
 	} finally {
 		if (formPhase === "submitting") formPhase = "editing";
@@ -2475,8 +2673,8 @@ async function deleteRelay(relayId) {
 		delete tokens[relayId];
 		try {
 			await writeRelayTokens(tokens);
-		} catch (error) {
-			$metrix.log("aiusage delete relay token failed", errorText(error));
+		} catch {
+			$metrix.log("aiusage delete relay token failed");
 		}
 	}
 	if (formDraft?.editingId === relayId) {
@@ -2505,26 +2703,6 @@ var BRAND_PATHS = {
 	x: {
 		viewBox: "0 0 24 24",
 		d: "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z"
-	},
-	baidu: {
-		viewBox: "0 0 24 24",
-		d: "M9.154 0C7.71 0 6.54 1.658 6.54 3.707c0 2.051 1.171 3.71 2.615 3.71 1.446 0 2.614-1.659 2.614-3.71C11.768 1.658 10.6 0 9.154 0zm7.025.594C14.86.58 13.347 2.589 13.2 3.927c-.187 1.745.25 3.487 2.179 3.735 1.933.25 3.175-1.806 3.422-3.364.252-1.555-.995-3.364-2.362-3.674a1.218 1.218 0 0 0-.261-.03zM3.582 5.535a2.811 2.811 0 0 0-.156.008c-2.118.19-2.428 3.24-2.428 3.24-.287 1.41.686 4.425 3.297 3.864 2.617-.561 2.262-3.68 2.183-4.362-.125-1.018-1.292-2.773-2.896-2.75zm16.534 1.753c-2.308 0-2.617 2.119-2.617 3.616 0 1.43.121 3.425 2.988 3.362 2.867-.063 2.553-3.238 2.553-3.988 0-.745-.62-2.99-2.924-2.99zm-8.264 2.478c-1.424.014-2.708.925-3.323 1.947-1.118 1.868-2.863 3.05-3.112 3.363-.25.309-3.61 2.116-2.864 5.42.746 3.301 3.365 3.237 3.365 3.237s1.93.19 4.171-.31c2.24-.495 4.17.123 4.17.123s5.233 1.748 6.665-1.616c1.43-3.364-.808-5.109-.808-5.109s-2.99-2.306-4.736-4.798c-1.072-1.665-2.348-2.268-3.528-2.257zm-2.234 3.84l1.542.024v8.197H7.758c-1.47-.291-2.055-1.292-2.13-1.462-.072-.173-.488-.976-.268-2.343.635-2.049 2.447-2.196 2.447-2.196h1.81zm3.964 2.39v3.881c.096.413.612.488.612.488h1.614v-4.343h1.689v5.782h-3.915c-1.517-.39-1.59-1.465-1.59-1.465v-4.317zm-5.458 1.147c-.66.197-.978.708-1.05.928-.076.22-.247.78-.1 1.269.294 1.095 1.248 1.144 1.248 1.144h1.37v-3.34z"
-	},
-	github: {
-		viewBox: "0 0 24 24",
-		d: "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
-	},
-	cloudflare: {
-		viewBox: "0 0 24 24",
-		d: "M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"
-	},
-	google: {
-		viewBox: "0 0 24 24",
-		d: "M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"
-	},
-	alibabacloud: {
-		viewBox: "0 0 24 24",
-		d: "M3.996 4.517h5.291L8.01 6.324 4.153 7.506a1.668 1.668 0 0 0-1.165 1.601v5.786a1.668 1.668 0 0 0 1.165 1.6l3.857 1.183 1.277 1.807H3.996A3.996 3.996 0 0 1 0 15.487V8.513a3.996 3.996 0 0 1 3.996-3.996m16.008 0h-5.291l1.277 1.807 3.857 1.182c.715.227 1.17.889 1.165 1.601v5.786a1.668 1.668 0 0 1-1.165 1.6l-3.857 1.183-1.277 1.807h5.291A3.996 3.996 0 0 0 24 15.487V8.513a3.996 3.996 0 0 0-3.996-3.996m-4.007 8.345H8.002v-1.804h7.995Z"
 	}
 };
 function brandSvg(id, color) {
@@ -2536,7 +2714,7 @@ var TONE_COLOR = {
 	success: "success",
 	warning: "warning",
 	danger: "error",
-	accent: "accent",
+	accent: "primary",
 	muted: "secondary"
 };
 function wColor(tone) {
@@ -2584,31 +2762,6 @@ function wNote(header, message, detail) {
 		maxLines: 3
 	}) : null, h("Spacer"));
 }
-function wRing(used, color, size) {
-	const value = Math.max(0, Math.min(100, used));
-	return h("Chart", {
-		type: "pie",
-		width: size,
-		height: size,
-		innerRadius: .72,
-		data: [{
-			value: Math.max(value, .001),
-			color
-		}, {
-			value: Math.max(100 - value, .001),
-			color: "#8080803d"
-		}]
-	});
-}
-function wBar(label, value, fraction, color) {
-	return h("Column", { gap: 4 }, h("Row", { gap: 6 }, wText(label, { fontSize: 12 }), h("Spacer"), wText(value, {
-		fontSize: 12,
-		fontWeight: 600
-	})), h("Progress", {
-		value: Math.max(0, Math.min(1, fraction)),
-		color
-	}));
-}
 // src/views.ts
 var BUILTIN_BRANDS = {
 	claude: "anthropic",
@@ -2624,10 +2777,12 @@ var RELAY_ICONS = {
 };
 var PANEL_WIDTH = 380;
 var SUBMENU_WIDTH = 356;
-var VISIBLE_WINDOWS = 3;
+var LOOK = {
+	light: "white",
+	dark: "vantablack"
+};
 var MARK = iconSvg("speed");
 var RELAY_MARK = iconSvg("relay");
-var WIDGET_BRAND = "#3b82f6";
 function isDarwin() {
 	return !$metrix.platform || $metrix.platform === "darwin";
 }
@@ -2665,6 +2820,11 @@ function relayHint(type, lang) {
 		case "generic": return t(lang, "GET /v1/usage · 解析 remaining / quota / balance 字段", "GET /v1/usage · parses remaining / quota / balance fields");
 	}
 }
+function providerColor(item) {
+	if (item.id === "claude") return prefersDark() ? "#e79573" : "#c15f3c";
+	if (item.id === "gemini") return prefersDark() ? "#8ab4f8" : "#3574d4";
+	return prefersDark() ? "#ededed" : "#171717";
+}
 function providerIcon(item, size, muted = false) {
 	if (item.kind === "builtin") {
 		const brand = BUILTIN_BRANDS[item.id];
@@ -2672,7 +2832,7 @@ function providerIcon(item, size, muted = false) {
 			svg: brandSvg(brand, "currentColor"),
 			width: size,
 			height: size,
-			...muted ? { textColor: "textMuted" } : {}
+			textColor: muted ? "textMuted" : providerColor(item)
 		});
 	}
 	const icon = RELAY_ICONS[item.relayType ?? "generic"];
@@ -2886,45 +3046,33 @@ function forecastSummary(item, window, lang) {
 		tone: "muted"
 	};
 }
-function verdict(lang) {
+function quotaSummary(lang, initialLoading) {
 	const fresh = currentItems();
-	const shownCount = connected().length;
-	const top = urgentPairs(fresh)[0];
-	if (top) {
-		const { item, window } = top;
-		const fc = forecastWindow(item.id, window);
-		const tone = level(window.used);
-		const urgent = isUrgentPace(item, window);
-		if (shownCount === 1 && !urgent && tone === "accent") return forecastSummary(item, window, lang);
-		const nameText = truncateUnits(item.name, 8);
-		if (fc?.full) {
-			const winText = truncateUnits(windowLabel(window, lang), window.resetsAt ? 6 : 8);
-			return {
-				text: window.resetsAt ? t(lang, `${nameText} ${winText} 已满 · ${compactTime(window.resetsAt)} 重置`, `${nameText} ${winText} full · resets ${compactTime(window.resetsAt)}`) : t(lang, `${nameText} ${winText} 已达上限`, `${nameText} ${winText} limit reached`),
-				tone: "danger"
-			};
-		}
-		const suffix = fc?.runsOutAt && urgent ? t(lang, ` · ${compactTime(fc.runsOutAt)} 用完`, ` · out ${compactTime(fc.runsOutAt)}`) : urgent ? t(lang, " · 偏快", " · ahead") : "";
-		const winText = truncateUnits(windowLabel(window, lang), suffix ? 6.5 : 8);
-		const valueText = pct(shownPct(window.used));
-		return {
-			text: isRemainingMode() ? `${nameText} ${winText} ${t(lang, "剩余", "has")} ${valueText}${lang === "en" ? " left" : ""}${suffix}` : `${nameText} ${winText} ${t(lang, "已用", "at")} ${valueText}${suffix}`,
-			tone: tone === "accent" ? suffix ? "warning" : "muted" : tone
-		};
-	}
-	const balanceItem = fresh.find((item) => summaryExtra(item));
-	if (balanceItem) {
-		const extra = summaryExtra(balanceItem);
-		return {
-			text: `${truncateUnits(balanceItem.name, 9)} ${extraLabel(extra, lang)} ${extraValue(extra)}`,
-			tone: "muted"
-		};
-	}
-	if (loading || items.some((item) => item.status === "loading")) return { text: t(lang, "正在读取用量…", "Reading usage…") };
-	return connected().some(hasMetrics) ? {
-		text: t(lang, "用量未更新", "Usage not updated"),
-		tone: "warning"
-	} : { text: t(lang, "尚未连接任何服务", "No services connected") };
+	const pair = urgentPairs(fresh)[0];
+	const item = pair?.item ?? fresh.find((entry) => summaryExtra(entry));
+	const window = pair?.window;
+	const extra = item && !window ? summaryExtra(item) : void 0;
+	const fc = pair ? forecastWindow(pair.item.id, pair.window) : null;
+	const full = window && window.used >= 100;
+	const urgent = pair && isUrgentPace(pair.item, pair.window);
+	const label = window ? full ? t(lang, "已达到上限", "Limit reached") : fc?.runsOutAt ? t(lang, "最早可能用尽", "First projected to run out") : isRemainingMode() ? t(lang, "剩余额度最低", "Least quota left") : t(lang, "用量最高", "Highest usage") : extra ? extraLabel(extra, lang) : t(lang, "用量概览", "Usage overview");
+	const value = window ? pct(shownPct(window.used)) : extra ? extraValue(extra) : "";
+	const detail = window ? [
+		windowLabel(window, lang),
+		urgent && !full ? t(lang, "用量偏快", "Ahead of pace") : "",
+		fc?.runsOutAt ? t(lang, `预计 ${compactTime(fc.runsOutAt)} 用完`, `Out at ${compactTime(fc.runsOutAt)}`) : window.resetsAt ? t(lang, `${compactTime(window.resetsAt)} 重置`, `Resets ${compactTime(window.resetsAt)}`) : ""
+	].filter(Boolean).join(" · ") : item && subLabelOf(item, lang);
+	const tone = full || window && window.used >= 90 ? "danger" : urgent || window && window.used >= 75 ? "warning" : "muted";
+	return h("Row", {
+		key: "quota-summary",
+		tw: "items-center px-4 gap-3 h-[106px] shrink-0 min-w-0"
+	}, h("Column", { tw: "flex-1 min-w-0 gap-1" }, T(label, { tw: "text-[11px] font-medium text-textMuted truncate" }), item ? h("Row", { tw: "items-center gap-2 min-w-0" }, T(item.name, { tw: "text-[24px] font-semibold truncate min-w-0" }), T(value, { tw: `font-mono font-semibold shrink-0 max-w-[170px] truncate ${value.length > 7 ? "text-[17px]" : "text-[24px]"}` }), window ? T(modeWord(lang), { tw: "shrink-0 text-[11px] text-textMuted" }) : null) : T(initialLoading ? t(lang, "正在读取用量…", "Reading usage…") : t(lang, "用量未更新", "Usage not updated"), { tw: "text-[18px] font-semibold truncate" }), detail ? h("Row", { tw: "items-center gap-1.5 min-w-0" }, h("Box", {
+		width: 6,
+		height: 6,
+		radius: 3,
+		background: toneToken(tone),
+		tw: "shrink-0"
+	}), T(detail, { tw: "text-[11px] text-textMuted truncate flex-1 min-w-0 tabular-nums" })) : null), item ? providerIcon(item, 36) : null);
 }
 function windowTooltip(item, window, lang) {
 	const parts = [];
@@ -2934,8 +3082,18 @@ function windowTooltip(item, window, lang) {
 	const fc = forecastWindow(item.id, window);
 	if (fc?.runsOutAt) parts.push(t(lang, `按当前速度预计 ${when(fc.runsOutAt, lang)} 用完`, `At current pace, runs out ${when(fc.runsOutAt, lang)}`));
 	else if (fc && fc.rate > 0) parts.push(isRemainingMode() ? t(lang, `重置时预计剩 ${pct(remainingPct(fc.atReset))}`, `Projected ${pct(remainingPct(fc.atReset))} left at reset`) : t(lang, `重置时预计用至 ${pct(fc.atReset)}`, `Projected ${pct(fc.atReset)} used at reset`));
-	if (window.resetsAt) parts.push(t(lang, `重置时间：${new Date(window.resetsAt).toLocaleString()}`, `Resets: ${new Date(window.resetsAt).toLocaleString()}`));
+	if (window.resetsAt) parts.push(t(lang, `重置时间：${formatDateTime(window.resetsAt, lang)}`, `Resets: ${formatDateTime(window.resetsAt, lang)}`));
 	return parts.length ? parts.join(" · ") : void 0;
+}
+function quotaRow(item, window, lang) {
+	const tone = stale(item) ? "muted" : isUrgentPace(item, window) && window.used < 90 ? "warning" : level(window.used);
+	const value = shownPct(window.used);
+	const time = window.resetsAt ? compactTime(window.resetsAt) : "—";
+	const label = window.name ? shortWindowLabel(window, lang) : windowLabel(window, lang);
+	return h("Row", {
+		tw: "h-[26px] items-center gap-2 px-4 min-w-0",
+		tooltip: [windowLabel(window, lang), windowTooltip(item, window, lang)].filter(Boolean).join(" · ")
+	}, T(label, { tw: "w-[62px] shrink-0 text-[11px] truncate" }), h("Column", { tw: "flex-1 min-w-0" }, usageBar(value, tone, paceTick(window))), T(pct(value), { tw: `w-[36px] font-mono text-right text-[12px] font-medium shrink-0 ${pctTextClass(tone)}` }), T(time, { tw: "w-[74px] font-mono text-right text-[10.5px] text-textMuted shrink-0 truncate" }));
 }
 function windowRow(item, window, lang) {
 	const isStale = stale(item);
@@ -2946,7 +3104,7 @@ function windowRow(item, window, lang) {
 	const detail = windowDetail(window);
 	const barVal = shownPct(window.used);
 	return h("Column", {
-		tw: "px-4 py-1.5 gap-1.5",
+		tw: "px-4 py-1.5 gap-1",
 		...tip ? { tooltip: tip } : {}
 	}, h("Row", { tw: "items-center gap-2 min-w-0" }, h("Row", { tw: "flex-1 min-w-0 items-center gap-1.5" }, T(windowLabel(window, lang), { tw: "text-[12px] truncate min-w-0" }), detail ? T(detail, { tw: "text-[11px] text-textMuted tabular-nums truncate shrink-0" }) : null), isAhead ? T(fc?.full ? t(lang, "已满", "Full") : t(lang, "偏快", "Ahead"), {
 		tw: `text-[11px] font-medium shrink-0 ${fc?.full ? "text-danger" : "text-warning"}`,
@@ -2954,7 +3112,7 @@ function windowRow(item, window, lang) {
 	}) : null, window.resetsAt ? h("Row", {
 		tw: "items-center gap-1 shrink-0",
 		tooltip: resetText(window, lang)
-	}, Icon("clock", 11, "textMuted"), T(compactTime(window.resetsAt), { tw: "text-[11px] text-textMuted tabular-nums" })) : null, T(pct(barVal), { tw: `w-[40px] text-right text-[12px] font-semibold tabular-nums shrink-0 ${pctTextClass(tone)}` })), usageBar(barVal, tone, paceTick(window)));
+	}, Icon("clock", 11, "textMuted"), T(compactTime(window.resetsAt), { tw: "text-[11px] text-textMuted tabular-nums" })) : null, T(pct(barVal), { tw: `w-[46px] text-right text-[14px] font-semibold tabular-nums shrink-0 ${pctTextClass(tone)}` })), usageBar(barVal, tone, paceTick(window)));
 }
 function extraRow(item, extra, lang) {
 	if (extra.used !== void 0) {
@@ -3059,10 +3217,7 @@ function detailSummaryOverview(item, lang) {
 			}), h("Column", { tw: "flex-1 min-w-0 gap-1" }, T(windowLabel(w, lang), { tw: "text-[13px] font-semibold truncate" }), detail ? T(detail, { tw: "text-[12px] text-textMuted tabular-nums truncate" }) : null, T(summary.text, {
 				tw: `text-[12px] font-medium leading-snug ${summary.tone === "danger" ? "text-danger" : summary.tone === "warning" ? "text-warning" : summary.tone === "success" ? "text-success" : "text-textMuted"}`,
 				wrap: true
-			}), w.resetsAt && !summary.text.includes(compactTime(w.resetsAt)) ? h("Row", {
-				tw: "items-center gap-1 pt-0.5",
-				tooltip: resetText(w, lang)
-			}, Icon("clock", 11, "textMuted"), T(resetText(w, lang), { tw: "text-[11px] text-textMuted tabular-nums truncate" })) : null))
+			}), w.resetsAt && !summary.text.includes(compactTime(w.resetsAt)) ? h("Row", { tw: "items-center gap-1 pt-0.5" }, Icon("clock", 11, "textMuted"), T(resetText(w, lang), { tw: "text-[11px] text-textMuted tabular-nums truncate" })) : null))
 		};
 	}
 	const extras = item.extras ?? [];
@@ -3165,7 +3320,7 @@ function pastPeriodsChart(item, window, lang) {
 		label: title,
 		series: [{
 			name: seriesName,
-			color: "accent",
+			color: providerColor(item),
 			points: past.map((p, idx) => {
 				const val = shownPct(p.used);
 				return {
@@ -3189,19 +3344,22 @@ function detailTrendSection(item, selectedKey, lang) {
 	const summary = forecastSummary(item, active, lang);
 	const passed = elapsed(active);
 	const switchable = orderedWindows(trendable).slice(0, 3);
+	if (!switchable.includes(active)) switchable[switchable.length - 1] = active;
 	const multiWindow = item.windows.length > 1;
 	const trendMetaParts = [];
 	if (!isRemainingMode()) trendMetaParts.push(t(lang, `剩 ${pct(remainingPct(active.used))}`, `${pct(remainingPct(active.used))} left`));
 	if (passed !== null) trendMetaParts.push(t(lang, `已过 ${Math.round(passed)}%`, `${Math.round(passed)}% elapsed`));
-	return h("Column", { tw: "px-4 py-3 gap-2 min-w-0" }, h("Row", { tw: "items-center gap-2 min-w-0" }, T(t(lang, "剩余趋势", "Remaining trend"), { tw: "text-[12px] font-semibold flex-1 min-w-0 truncate" }), switchable.length > 1 ? h("Segmented", {
+	return h("Column", { tw: "px-4 py-3 gap-2 min-w-0" }, h("Row", { tw: "items-center gap-2 min-w-0" }, T(t(lang, "剩余趋势", "Remaining trend"), { tw: "text-[12px] font-semibold flex-1 min-w-0 truncate" }), switchable.length > 1 ? h("Themed", { theme: prefersDark() ? "vantablack" : "white" }, segments({
 		key: `detail-win:${item.id}`,
+		label: t(lang, "额度周期", "Quota window"),
+		width: 62,
 		items: switchable.map((w) => ({
 			label: shortWindowLabel(w, lang),
 			value: windowKey(item.id, w)
 		})),
 		value: activeKey,
 		onChange: (value) => selectProviderWindow(item.id, value)
-	}) : trendMetaParts.length ? T(trendMetaParts.join(" · "), { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null), multiWindow ? h("Row", {
+	})) : trendMetaParts.length ? T(trendMetaParts.join(" · "), { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null), multiWindow ? h("Row", {
 		tw: "items-center gap-2 min-w-0",
 		height: 16
 	}, T(summary.text, { tw: `flex-1 min-w-0 text-[11px] font-medium truncate ${summary.tone === "danger" ? "text-danger" : summary.tone === "warning" ? "text-warning" : summary.tone === "success" ? "text-success" : "text-textMuted"}` }), trendMetaParts.length ? T(trendMetaParts.join(" · "), { tw: "text-[11px] text-textMuted tabular-nums shrink-0" }) : null) : null, cycleTrendChart(item, active, lang, 122, true), pastPeriodsChart(item, active, lang));
@@ -3228,7 +3386,7 @@ function detailHeader(item, lang, showBack) {
 		}, {
 			key: `detail-refresh:${item.id}`,
 			tooltip: t(lang, "刷新", "Refresh"),
-			spin: loading
+			spin: loading || Boolean(item.relayId && relayRefreshing(item.relayId))
 		})
 	];
 	const badge = subLabel ? T(subLabel, { tw: "text-[11px] font-medium text-textMuted bg-surface rounded px-1.5 py-0.5 shrink-0 max-w-[96px] truncate" }) : null;
@@ -3252,7 +3410,10 @@ function detailBody(item, selectedKey, lang) {
 }
 function detailSubmenu(item, lang) {
 	const selectedKey = selectedWindows[item.id] ?? "";
-	return h("Column", {
+	return h("Themed", {
+		theme: prefersDark() ? LOOK.dark : LOOK.light,
+		tw: "size-full min-w-0 min-h-0 bg-background text-text"
+	}, h("Column", {
 		fillWidth: true,
 		minWidth: 0,
 		minHeight: 0,
@@ -3261,10 +3422,10 @@ function detailSubmenu(item, lang) {
 		grow: 1,
 		minHeight: 0,
 		fillWidth: true
-	}, detailBody(item, selectedKey, lang)));
+	}, detailBody(item, selectedKey, lang))));
 }
 function renderDetailFallback(item, selectedKey, lang) {
-	return panel(PANEL_WIDTH, null, null, [detailHeader(item, lang, true), h("Scroll", { tw: "grow min-h-0 w-full" }, detailBody(item, selectedKey, lang))], { shortcuts: {
+	return panel(PANEL_WIDTH, null, LOOK, [detailHeader(item, lang, true), h("Scroll", { tw: "grow min-h-0 w-full" }, detailBody(item, selectedKey, lang))], { shortcuts: {
 		Escape: closeDetail,
 		"CmdOrCtrl+R": () => {
 			if (item.kind === "relay" && item.relayId) refreshRelay(item.relayId);
@@ -3296,7 +3457,7 @@ function providerContextMenu(item, lang) {
 function providerHeaderContent(item, lang) {
 	const subLabel = subLabelOf(item, lang);
 	const trailing = item.status === "error" ? T(hasMetrics(item) ? `${t(lang, "未更新", "Not updated")} · ${errorLabel(item.error, lang) ?? ""}` : errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
-		tw: "min-w-0 text-right text-[11px] text-warning truncate",
+		tw: "min-w-0 max-w-[148px] text-right text-[11px] text-warning truncate",
 		tooltip: item.updatedAt ? t(lang, `显示 ${when(item.updatedAt, lang)} 的数据`, `Showing data from ${when(item.updatedAt, lang)}`) : errorLabel(item.error, lang)
 	}) : item.status === "loading" && !hasMetrics(item) ? T(t(lang, "读取中…", "Reading…"), { tw: "shrink-0 text-right text-[11px] text-textMuted" }) : null;
 	return h("Row", {
@@ -3304,63 +3465,52 @@ function providerHeaderContent(item, lang) {
 		fillWidth: true
 	}, providerIcon(item, 16), h("Row", { tw: "flex-1 min-w-0 items-center gap-2" }, T(item.name, { tw: "text-[13px] font-semibold truncate min-w-0" }), subLabel ? T(subLabel, { tw: "text-[11px] text-textMuted truncate shrink-0 max-w-[92px]" }) : null), trailing);
 }
-function providerHeader(item, lang) {
-	const tip = canSubmenu ? t(lang, "悬停或点击弹出趋势与详情 · 右键更多操作", "Hover or click for trends & details · right-click for actions") : t(lang, "查看历史趋势与详情", "View history trends & details");
-	const contextMenu = providerContextMenu(item, lang);
-	const interactive = canSubmenu ? h("MenuItem", {
-		key: `open-detail:${item.id}`,
-		label: item.name,
-		tooltip: tip,
+function detailTrigger(item, lang, key, label, content, tooltip, withContextMenu = false) {
+	const contextMenu = withContextMenu ? providerContextMenu(item, lang) : void 0;
+	const row = h("Row", { tw: "w-full items-center gap-2 min-w-0" }, h("Box", { tw: "flex-1 min-w-0" }, content), Icon("chevronRight", 13, "textMuted"));
+	const props = {
+		key,
+		label,
+		focusRingColor: "text",
+		focusRingOffset: -2,
+		...tooltip && !canSubmenu ? { tooltip } : {},
+		...contextMenu ? { contextMenu } : {},
+		tw: "w-full px-2 py-1.5 rounded-md cursor-pointer hover:bg-text/5 active:bg-text/15 focus-visible:bg-text/10"
+	};
+	return canSubmenu ? h("MenuItem", {
+		...props,
 		trigger: "hover",
 		placement: "auto",
 		submenuWidth: SUBMENU_WIDTH,
-		showChevron: true,
-		submenu: detailSubmenu(item, lang),
-		...contextMenu ? { contextMenu } : {}
-	}, providerHeaderContent(item, lang)) : h("ButtonBase", {
-		key: `open-detail:${item.id}`,
-		label: item.name,
-		fontWeight: 400,
-		tooltip: tip,
-		fillWidth: true,
-		...contextMenu ? { contextMenu } : {},
-		tw: "flex-row items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
+		showChevron: false,
+		submenu: detailSubmenu(item, lang)
+	}, row) : h("ButtonBase", {
+		...props,
 		onClick: () => openDetail(item.id)
-	}, providerHeaderContent(item, lang), Icon("chevronRight", 13, "textMuted"));
+	}, row);
+}
+function providerHeader(item, lang) {
+	const tip = canSubmenu ? void 0 : t(lang, "查看历史趋势与详情", "View history trends & details");
 	return h("Box", {
 		key: item.id,
 		tw: "px-2 min-w-0",
 		fillWidth: true
-	}, interactive);
+	}, detailTrigger(item, lang, `open-detail:${item.id}`, item.name, providerHeaderContent(item, lang), tip, true));
 }
-function providerBlock(item, index, lang) {
+function providerBlock(item, lang) {
 	const windows = orderedWindows(item.windows);
-	const hidden = byUse(windows.slice(VISIBLE_WINDOWS));
+	const limit = windows.every((window) => window.name) ? 3 : 2;
+	const hidden = byUse(windows.slice(limit));
 	const extras = item.extras ?? [];
 	const overflowLabel = hidden.length ? isRemainingMode() ? t(lang, `另 ${hidden.length} 项 ≥ ${pct(remainingPct(hidden[0].used))} · 查看全部与趋势`, `${hidden.length} more ≥ ${pct(remainingPct(hidden[0].used))} · view all & trends`) : t(lang, `另 ${hidden.length} 项 ≤ ${pct(hidden[0].used)} · 查看全部与趋势`, `${hidden.length} more ≤ ${pct(hidden[0].used)} · view all & trends`) : "";
 	const overflowNode = hidden.length ? h("Box", {
 		tw: "px-2 min-w-0",
 		fillWidth: true
-	}, canSubmenu ? h("MenuItem", {
-		key: `more:${item.id}`,
-		label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
-		trigger: "hover",
-		placement: "auto",
-		submenuWidth: SUBMENU_WIDTH,
-		showChevron: true,
-		submenu: detailSubmenu(item, lang)
-	}, T(overflowLabel, { tw: "text-[11px] text-textMuted truncate" })) : h("ButtonBase", {
-		key: `more:${item.id}`,
-		label: t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`),
-		fontWeight: 400,
-		fillWidth: true,
-		tw: "flex-row items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
-		onClick: () => openDetail(item.id)
-	}, T(overflowLabel, { tw: "flex-1 min-w-0 text-[11px] text-textMuted truncate" }), Icon("chevronRight", 12, "textMuted"))) : null;
+	}, detailTrigger(item, lang, `more:${item.id}`, t(lang, `另 ${hidden.length} 项`, `${hidden.length} more`), T(overflowLabel, { tw: "text-[11px] text-textMuted truncate min-w-0" }))) : null;
 	return h("Column", {
 		key: `provider-block:${item.id}`,
-		tw: index === 0 ? "pt-1 pb-2 min-w-0" : "py-2 min-w-0"
-	}, providerHeader(item, lang), ...windows.slice(0, VISIBLE_WINDOWS).map((window) => windowRow(item, window, lang)), overflowNode, ...extras.map((extra) => extraRow(item, extra, lang)));
+		tw: "pt-1.5 pb-2 min-w-0"
+	}, providerHeader(item, lang), ...windows.slice(0, limit).map((window) => quotaRow(item, window, lang)), overflowNode, ...extras.map((extra) => extraRow(item, extra, lang)));
 }
 function connectGuideRow(item, lang) {
 	const builtinId = item.id;
@@ -3372,22 +3522,18 @@ function connectGuideRow(item, lang) {
 	}, providerIcon(item, 14, true), T(item.name, { tw: "text-[12px] text-textMuted w-[64px] shrink-0" }), T(message, { tw: `flex-1 min-w-0 text-[11px] truncate ${item.status === "error" ? "text-warning" : "text-textMuted"}` }));
 }
 function skeletonBlock() {
-	const bone = (w, hgt) => h("Box", {
-		...w === "full" ? { fillWidth: true } : { width: w },
-		height: hgt,
-		radius: hgt / 2,
+	const bone = (width) => h("Box", {
+		...width === "full" ? { tw: "flex-1" } : { width },
+		height: 5,
 		background: "surfaceHover"
 	});
-	return h("Column", { tw: "px-4 py-3 gap-4" }, ...[0, 1].map((idx) => h("Column", {
-		key: `sk-${idx}`,
-		tw: "gap-2.5"
-	}, h("Row", { tw: "items-center gap-2" }, bone(16, 16), bone(92, 12)), bone("full", 6), bone("full", 6))));
-}
-function fieldBlock(label, control, helper) {
-	return h("Column", { tw: "gap-1 min-w-0" }, T(label, { tw: "text-[11px] font-medium text-textMuted" }), control, helper ? T(helper, {
-		tw: "text-[11px] text-textMuted leading-snug",
-		wrap: true
-	}) : null);
+	return h("Column", { tw: "min-w-0" }, ...items.flatMap((item) => [divider(0), h("Column", {
+		key: item.id,
+		tw: "px-4 pt-1.5 pb-2 min-w-0"
+	}, h("Row", { tw: "items-center h-[30px] gap-2" }, providerIcon(item, 16), T(item.name, { tw: "text-[13px] font-semibold" })), ...[0, 1].map((row) => h("Row", {
+		key: String(row),
+		tw: "h-[26px] items-center gap-2"
+	}, bone(62), bone("full"), bone(36), bone(74))))]));
 }
 function renderRelayForm(lang) {
 	const draft = formDraft;
@@ -3402,98 +3548,71 @@ function renderRelayForm(lang) {
 	};
 	const tokenLabel = isNewApi ? t(lang, "访问令牌 / API Key", "Access token / API key") : "API Key";
 	const tokenPlaceholder = draft.hasSavedToken ? t(lang, "留空保持已保存的密钥", "Leave blank to keep saved key") : isNewApi ? t(lang, "系统令牌或 sk-...", "System token or sk-...") : isOpenRouter ? "sk-or-v1-..." : "sk-...";
-	return panel(PANEL_WIDTH, (isNewApi ? 478 : 428) + (formError ? 32 : 0), null, [
+	const field = (fieldName, key, label, placeholder) => h("Column", {
+		key: `field-${key}`,
+		tw: "gap-1 min-w-0"
+	}, T(label, { tw: "text-[11px] font-medium text-textMuted" }), h("TextInputBase", {
+		key,
+		label,
+		value: draft[fieldName],
+		placeholder,
+		placeholderColor: "textMuted",
+		password: fieldName === "token",
+		disabled: busy,
+		autoFocus: !isEditing && fieldName === (isOpenRouter ? "token" : "baseUrl"),
+		focusRingColor: "text",
+		tw: `w-full h-[30px] px-2.5 text-[12px] text-text rounded-md border border-border bg-background ${busy ? "" : "hover:border-textMuted focus:border-text"}`,
+		onChange: (value) => updateRelayDraft({ [fieldName]: value }),
+		onSubmit: submit
+	}));
+	const typeLabel = t(lang, "类型", "Type");
+	return panel(PANEL_WIDTH, isNewApi ? 530 : 470, LOOK, [
 		topbar(isEditing ? t(lang, "编辑中转站", "Edit relay") : t(lang, "添加中转站", "Add relay"), { text: relayHint(draft.type, lang) }, [], [iconButton("back", closeRelayForm, {
 			key: "relay-back",
 			tooltip: t(lang, "返回", "Back"),
 			disabled: busy
 		})]),
-		h("Scroll", { tw: "grow min-h-0 w-full" }, h("Column", { tw: "px-4 pb-3 gap-3 min-w-0" }, fieldBlock(t(lang, "类型", "Type"), h("Row", { tw: "items-center" }, h("Segmented", {
+		divider(0),
+		h("Scroll", { tw: "grow min-h-0 w-full" }, h("Column", { tw: "px-4 py-2.5 gap-2.5 min-w-0" }, h("Column", { tw: "gap-1 min-w-0" }, T(typeLabel, { tw: "text-[11px] font-medium text-textMuted" }), segments({
 			key: "relay-type",
+			label: typeLabel,
+			width: 84,
 			items: RELAY_TYPES.map((type) => ({
 				label: lang === "zh" && type === "generic" ? RELAY_META[type].zhLabel : RELAY_META[type].label,
 				value: type
 			})),
 			value: draft.type,
 			disabled: busy,
-			onChange: (value) => {
-				if (value === "sub2api" || value === "newapi" || value === "openrouter" || value === "generic") setRelayDraftType(value);
-			}
-		}))), fieldBlock(t(lang, "中转站地址", "Base URL"), h("TextInput", {
-			key: "relay-base-url",
-			value: draft.baseUrl,
-			placeholder: isOpenRouter ? OPENROUTER_DEFAULT_BASE_URL : "https://api.example.com",
-			disabled: busy,
-			focus: !isEditing && !isOpenRouter,
-			onChange: (value) => updateRelayDraft({ baseUrl: value }),
-			onSubmit: submit
-		})), fieldBlock(tokenLabel, h("TextInput", {
-			key: "relay-token",
-			value: draft.token,
-			placeholder: tokenPlaceholder,
-			password: true,
-			disabled: busy,
-			focus: !isEditing && isOpenRouter,
-			onChange: (value) => updateRelayDraft({ token: value }),
-			onSubmit: submit
-		})), isNewApi ? fieldBlock(t(lang, "用户 ID（选填）", "User ID (optional)"), h("TextInput", {
-			key: "relay-user-id",
-			value: draft.userId,
-			placeholder: t(lang, "系统令牌填写 New-Api-User ID", "New-Api-User ID for system tokens"),
-			disabled: busy,
-			onChange: (value) => updateRelayDraft({ userId: value }),
-			onSubmit: submit
-		})) : null, fieldBlock(t(lang, "名称（选填）", "Name (optional)"), h("TextInput", {
-			key: "relay-name",
-			value: draft.name,
-			placeholder: t(lang, "留空自动识别站点名或域名", "Leave blank to auto-detect"),
-			disabled: busy,
-			onChange: (value) => updateRelayDraft({ name: value }),
-			onSubmit: submit
-		})), fieldBlock(t(lang, "查询路径", "Endpoint path"), h("TextInput", {
-			key: "relay-path",
-			value: draft.path,
-			placeholder: RELAY_META[draft.type].defaultPath,
-			disabled: busy,
-			onChange: (value) => updateRelayDraft({ path: value }),
-			onSubmit: submit
-		}), `GET ${previewBase}${previewPath}`), formError ? T(formError, {
-			tw: "text-[11px] text-danger leading-snug",
+			onChange: setRelayDraftType
+		})), field("baseUrl", "relay-base-url", t(lang, "中转站地址", "Base URL"), isOpenRouter ? OPENROUTER_DEFAULT_BASE_URL : "https://api.example.com"), field("token", "relay-token", tokenLabel, tokenPlaceholder), isNewApi ? field("userId", "relay-user-id", t(lang, "用户 ID（选填）", "User ID (optional)"), t(lang, "系统令牌填写 New-Api-User ID", "New-Api-User ID for system tokens")) : null, field("name", "relay-name", t(lang, "名称（选填）", "Name (optional)"), t(lang, "留空自动识别站点名或域名", "Leave blank to auto-detect")), field("path", "relay-path", t(lang, "查询路径", "Endpoint path"), RELAY_META[draft.type].defaultPath), T(`GET ${previewBase}${previewPath}`, { tw: "text-[11px] font-mono text-textMuted truncate" }))),
+		formError ? h("Row", { tw: "shrink-0 items-center gap-2 px-4 pb-2" }, Icon("alert", 14, "danger"), T(formError, {
+			tw: "flex-1 min-w-0 text-[12px] text-danger leading-snug",
 			wrap: true
-		}) : null)),
-		divider(),
-		h("Row", { tw: "items-center gap-2 px-4 py-3 shrink-0" }, isEditing && draft.editingId ? draft.confirmDelete ? h("Button", {
-			key: "relay-confirm-delete",
-			textColor: "danger",
-			disabled: busy,
-			onClick: () => void deleteRelay(draft.editingId)
-		}, t(lang, "确认删除", "Confirm delete")) : h("Button", {
+		})) : null,
+		divider(0),
+		h("Row", { tw: "items-center gap-2 px-4 py-3 shrink-0" }, draft.editingId ? draft.confirmDelete ? actionButton("relay-confirm-delete", t(lang, "确认删除", "Confirm delete"), () => void deleteRelay(draft.editingId), busy, "danger") : iconButton("trash", () => updateRelayDraft({ confirmDelete: true }), {
 			key: "relay-delete",
+			tooltip: t(lang, "删除", "Delete"),
 			disabled: busy,
-			onClick: () => updateRelayDraft({ confirmDelete: true })
-		}, t(lang, "删除", "Delete")) : null, h("Spacer"), h("Button", {
-			key: "relay-cancel",
-			disabled: busy,
-			onClick: closeRelayForm
-		}, t(lang, "取消", "Cancel")), h("PrimaryButton", {
-			key: "relay-save",
-			disabled: busy,
-			onClick: submit
-		}, busy ? t(lang, "保存中…", "Saving…") : t(lang, "保存", "Save")))
+			size: 30
+		}) : null, h("Spacer"), actionButton("relay-cancel", t(lang, "取消", "Cancel"), closeRelayForm, busy, "secondary"), actionButton("relay-save", busy ? t(lang, "保存中…", "Saving…") : t(lang, "保存", "Save"), submit, busy))
 	], { shortcuts: { Escape: closeRelayForm } });
 }
-function modeToggleButton(lang) {
-	const label = isRemainingMode() ? t(lang, "余额", "Left") : t(lang, "用量", "Used");
-	return h("ButtonBase", {
+function quotaHeader(lang) {
+	return h("Row", { tw: "px-4 h-[44px] items-center gap-2 shrink-0 border-t border-border" }, T(t(lang, "服务额度", "Service quotas"), { tw: "flex-1 text-[13px] font-semibold" }), segments({
 		key: "toggle-display-mode",
-		label,
-		tooltip: isRemainingMode() ? t(lang, "当前显示余额（剩余），点击切换为用量（已用）", "Showing balance (remaining) · click to show usage") : t(lang, "当前显示用量（已用），点击切换为余额（剩余）", "Showing usage (used) · click to show balance"),
-		width: 44,
-		height: 28,
-		center: true,
-		tw: "rounded-lg bg-surface shrink-0 cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
-		onClick: toggleDisplayMode
-	}, T(label, { tw: "text-[11px] font-medium text-textMuted" }));
+		label: t(lang, "额度显示方式", "Quota display"),
+		width: 50,
+		value: displayMode,
+		items: [{
+			label: t(lang, "已用", "Used"),
+			value: "used"
+		}, {
+			label: t(lang, "剩余", "Left"),
+			value: "remaining"
+		}],
+		onChange: setDisplayMode
+	}));
 }
 function renderPanel(lang) {
 	const currentPage = page;
@@ -3504,34 +3623,39 @@ function renderPanel(lang) {
 	}
 	const shown = connected();
 	const unconnectedBuiltins = items.filter((item) => item.kind === "builtin" && !hasMetrics(item));
-	const initialLoading = !shown.length && loading && items.every((item) => item.status === "loading");
-	const blocks = shown.flatMap((item, index) => [index ? divider() : null, providerBlock(item, index, lang)]);
-	return panel(PANEL_WIDTH, null, null, [topbar(t(lang, "AI 用量", "AI usage"), verdict(lang), [
-		shown.length ? modeToggleButton(lang) : null,
-		iconButton("plus", openAddRelay, {
+	const initialLoading = !shown.length && items.length > 0 && items.every((item) => item.status === "loading");
+	const blocks = shown.flatMap((item) => [divider(0), providerBlock(item, lang)]);
+	const hasTicks = shown.some((item) => item.windows.some((window) => paceTick(window) !== null));
+	return panel(PANEL_WIDTH, null, LOOK, [
+		topbar(t(lang, "AI 用量", "AI Usage"), null, [canAddRelays ? iconButton("plus", openAddRelay, {
 			key: "add-relay",
 			label: t(lang, "添加中转站", "Add relay"),
 			tooltip: t(lang, `添加中转站 (${shortcutHint("N")})`, `Add relay (${shortcutHint("N")})`)
-		}),
-		iconButton("refresh", () => void refresh(), {
+		}) : null, iconButton("refresh", () => void refresh(), {
 			key: "refresh-all",
 			label: t(lang, "刷新", "Refresh"),
 			tooltip: updatedAt ? t(lang, `刷新 (${shortcutHint("R")}) · 上次 ${when(updatedAt, lang)}`, `Refresh (${shortcutHint("R")}) · last ${when(updatedAt, lang)}`) : t(lang, `刷新 (${shortcutHint("R")})`, `Refresh (${shortcutHint("R")})`),
 			spin: loading
-		})
-	]), h("Scroll", { tw: "grow min-h-0 w-full" }, initialLoading ? skeletonBlock() : shown.length ? h("Column", { tw: "pb-2 min-w-0" }, ...blocks) : h("Column", { tw: "pt-1 pb-2 min-w-0" }, T(t(lang, "连接方法", "How to connect"), { tw: "px-4 pt-1 pb-1.5 text-[11px] font-medium text-textMuted" }), ...unconnectedBuiltins.map((item) => connectGuideRow(item, lang)), canAddRelays ? h("Column", { tw: "pt-2.5 min-w-0" }, divider(), h("Box", {
-		tw: "px-2 pt-2.5 min-w-0",
-		fillWidth: true
-	}, h("ButtonBase", {
-		key: "empty-add-relay",
-		label: t(lang, "添加自定义中转站", "Add custom relay"),
-		fontWeight: 400,
-		fillWidth: true,
-		tw: "flex-row items-center gap-2.5 px-2 py-2 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
-		onClick: openAddRelay
-	}, Icon("plus", 14, "accent"), T(t(lang, "添加自定义中转站", "Add custom relay"), { tw: "text-[12px] font-medium text-accent" }), T("sub2api · New API · OpenRouter", { tw: "flex-1 min-w-0 text-right text-[11px] text-textMuted truncate" }), Icon("chevronRight", 13, "textMuted")))) : null))], { shortcuts: {
+		})], [], null, Icon("speed", 16, "text")),
+		divider(0),
+		initialLoading || shown.length ? quotaSummary(lang, initialLoading) : null,
+		initialLoading || shown.length ? quotaHeader(lang) : null,
+		h("Scroll", { tw: "grow min-h-0 w-full" }, initialLoading ? skeletonBlock() : shown.length ? h("Column", { tw: "min-w-0" }, ...blocks, hasTicks ? h("Column", { tw: "border-t border-border px-4 py-2" }, T(isRemainingMode() ? t(lang, "竖线表示本周期剩余时间比例", "Ticks show the share of time left in each cycle.") : t(lang, "竖线表示本周期已过去的时间比例", "Ticks show the share of time elapsed in each cycle."), { tw: "text-[11px] text-textMuted" })) : null) : h("Column", { tw: "pt-1 pb-2 min-w-0" }, T(t(lang, "连接方法", "How to connect"), { tw: "px-4 pt-1 pb-1.5 text-[11px] font-medium text-textMuted" }), ...unconnectedBuiltins.map((item) => connectGuideRow(item, lang)), canAddRelays ? h("Column", { tw: "pt-2.5 min-w-0" }, divider(), h("Box", {
+			tw: "px-2 pt-2.5 min-w-0",
+			fillWidth: true
+		}, h("ButtonBase", {
+			key: "empty-add-relay",
+			focusRingColor: "text",
+			focusRingOffset: -2,
+			label: t(lang, "添加自定义中转站", "Add custom relay"),
+			fontWeight: 400,
+			fillWidth: true,
+			tw: "flex-row items-center gap-2.5 px-2 py-2 rounded-md cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed focus-visible:bg-surfacePressed",
+			onClick: openAddRelay
+		}, Icon("plus", 14, "text"), T(t(lang, "添加自定义中转站", "Add custom relay"), { tw: "text-[12px] font-medium text-text" }), T("sub2api · New API · OpenRouter", { tw: "flex-1 min-w-0 text-right text-[11px] text-textMuted truncate" }), Icon("chevronRight", 13, "textMuted")))) : null))
+	], { shortcuts: {
 		"CmdOrCtrl+R": () => void refresh(),
-		"CmdOrCtrl+N": openAddRelay
+		...canAddRelays ? { "CmdOrCtrl+N": openAddRelay } : {}
 	} });
 }
 function isActionableError(item, anyConnected) {
@@ -3739,10 +3863,10 @@ function trayView(lang) {
 			return `${item.name}: ${summary}${suffix}`;
 		}).join("\n"),
 		menu: [
-			{
+			...canAddRelays ? [{
 				label: t(lang, "添加中转站", "Add relay"),
 				onClick: openAddRelay
-			},
+			}] : [],
 			{
 				label: t(lang, "显示余额（剩余）", "Show remaining balance"),
 				checked: isRemainingMode(),
@@ -3763,7 +3887,8 @@ function notchView(lang) {
 	const tone = first ? level(first.window.used) : "accent";
 	const textTone = tone === "accent" ? "text" : toneToken(tone);
 	let expanded;
-	if ($metrix.outputs?.().notch === "expanded") {
+	const notchDemand = $metrix.outputs?.()?.notch;
+	if (notchDemand === "expanded" || notchDemand === void 0) {
 		const shownPairs = pairs.slice(0, first && isTrendable(first.window) ? 3 : 4);
 		const balanceItems = fresh.filter((item) => !item.windows.length && summaryExtra(item)).slice(0, Math.max(0, 3 - shownPairs.length));
 		if (!shownPairs.length && !balanceItems.length) {
@@ -3834,7 +3959,7 @@ function notchView(lang) {
 			}));
 		}), first && isTrendable(first.window) ? cycleTrendChart(first.item, first.window, lang, 78, false) : null);
 	}
-	const trailingText = first ? pct(shownPct(first.window.used)) : balanceItem ? extraValue(summaryExtra(balanceItem)) : null;
+	const trailingText = first ? pct(shownPct(first.window.used)) : balanceItem ? compactTrayBalance(extraValue(summaryExtra(balanceItem))) : null;
 	return {
 		compact: {
 			leading: h("Icon", {
@@ -3863,13 +3988,13 @@ function notchView(lang) {
 function widgetColor(item, used) {
 	return stale(item) ? "secondary" : wColor(level(used));
 }
-function valueColor(item, used) {
-	const color = widgetColor(item, used);
-	return color === "accent" ? "primary" : color;
-}
 function widgetForecastLine({ item, window }, lang) {
+	if (stale(item)) return wText(item.updatedAt ? t(lang, `未更新 · ${clock(item.updatedAt)}`, `Not updated · ${clock(item.updatedAt)}`) : t(lang, "未更新", "Not updated"), {
+		fontSize: 11,
+		color: "warning"
+	});
 	const fc = forecastWindow(item.id, window);
-	if (fc?.full) return wText(window.resetsAt ? t(lang, `已满 · ${compactTime(window.resetsAt)} 重置`, `Full · ${compactTime(window.resetsAt)}`) : t(lang, "已达本周期上限", "Limit reached"), {
+	if (window.used >= 100) return wText(window.resetsAt ? t(lang, `已满 · ${compactTime(window.resetsAt)} 重置`, `Full · ${compactTime(window.resetsAt)}`) : t(lang, "已达本周期上限", "Limit reached"), {
 		fontSize: 11,
 		fontWeight: 500,
 		color: "error"
@@ -3958,50 +4083,68 @@ function widgetTrend({ item, window }, lang, height) {
 		}))
 	});
 }
-function widgetPeak(pair, lang, ring = 48) {
-	const { item, window } = pair;
-	const shown = shownPct(window.used);
-	return h("Column", { gap: 5 }, h("Row", {
-		gap: 10,
+function widgetProvider(item, limit = 14) {
+	return h("Row", {
+		gap: 4,
 		alignItems: "center"
-	}, wRing(shown, widgetColor(item, window.used), ring), h("Column", { gap: 1 }, wText(pct(shown), {
-		fontSize: ring <= 42 ? 20 : 22,
-		fontWeight: 700,
-		color: valueColor(item, window.used)
-	}), wText(item.name, {
-		fontSize: 11,
+	}, wIcon(trayProviderSvg(item), 13, providerColor(item)), wText(truncateUnits(item.name, limit), {
+		fontSize: 12,
 		fontWeight: 600
-	}), wText(shortWindowLabel(window, lang), {
+	}));
+}
+function widgetQuota({ item, window }, lang, large = false) {
+	const value = shownPct(window.used);
+	const color = widgetColor(item, window.used);
+	return h("Column", { gap: 4 }, h("Row", {
+		gap: 4,
+		alignItems: "center"
+	}, widgetProvider(item, 6), h("Spacer"), wText(truncateUnits(shortWindowLabel(window, lang), 5), {
 		fontSize: 10,
 		color: "secondary"
-	}))), widgetForecastLine(pair, lang));
+	})), h("Row", {
+		alignItems: "center",
+		gap: 4
+	}, wText(pct(value), {
+		fontSize: large ? 24 : 16,
+		fontWeight: 650,
+		color
+	}), isWindows() ? wText(modeWord(lang), {
+		fontSize: 10,
+		color: "secondary"
+	}) : null, h("Spacer"), window.resetsAt && !large ? wText(compactTime(window.resetsAt).split(" ")[0], {
+		fontSize: 10,
+		color: "secondary"
+	}) : null), h("Progress", {
+		value: value / 100,
+		color
+	}));
 }
-function widgetCell(pair, lang, ring) {
-	const { item, window } = pair;
-	const fc = forecastWindow(item.id, window);
-	const shown = shownPct(window.used);
-	const urgentLabel = fc?.full ? "error" : fc?.runsOutAt && isUrgentPace(item, window) ? "warning" : "secondary";
-	return h("Column", {
+function widgetServiceRow(item, lang) {
+	const windows = trayWindowsOf(item);
+	return h("Row", {
+		gap: 6,
+		alignItems: "center"
+	}, widgetProvider(item, 7), h("Spacer"), ...windows.map((window) => window ? h("Column", {
+		gap: 3,
+		width: 86
+	}, h("Row", {
 		gap: 3,
 		alignItems: "center"
-	}, wRing(shown, widgetColor(item, window.used), ring), wText(pct(shown), {
-		fontSize: 16,
-		fontWeight: 700,
-		color: valueColor(item, window.used)
-	}), wText(item.name, {
-		fontSize: 11,
-		fontWeight: 600
-	}), wText(shortWindowLabel(window, lang), {
+	}, wText(truncateUnits(shortWindowLabel(window, lang), 6), {
 		fontSize: 10,
-		color: urgentLabel
-	}));
+		color: "secondary"
+	}), h("Spacer"), wText(pct(shownPct(window.used)), {
+		fontSize: 12,
+		fontWeight: 600,
+		color: widgetColor(item, window.used)
+	})), h("Progress", {
+		value: shownPct(window.used) / 100,
+		color: widgetColor(item, window.used)
+	})) : null));
 }
 function widgetBalanceCell(item, lang) {
 	const extra = summaryExtra(item);
-	return h("Column", { gap: 2 }, wText(item.name, {
-		fontSize: 11,
-		fontWeight: 600
-	}), wText(extraValue(extra), {
+	return h("Column", { gap: 2 }, widgetProvider(item), wText(extraValue(extra), {
 		fontSize: 20,
 		fontWeight: 700,
 		color: stale(item) ? "secondary" : "primary"
@@ -4012,10 +4155,11 @@ function widgetBalanceCell(item, lang) {
 }
 function widget(lang, family) {
 	const win = isWindows();
+	if (win && family !== "large") family = family === "small" ? "medium" : "small";
 	const shownWithWindows = connected().filter((item) => item.windows.length > 0);
 	const shownBalances = connected().filter((item) => item.windows.length === 0 && Boolean(summaryExtra(item)));
 	const anyConnected = shownWithWindows.length > 0 || shownBalances.length > 0;
-	const failed = items.some((item) => isActionableError(item, anyConnected));
+	const failed = items.some((item) => isActionableError(item, anyConnected) || hasMetrics(item) && stale(item));
 	const headerTrailing = win ? null : failed && family !== "small" ? wText(t(lang, "部分未更新", "Some not updated"), {
 		fontSize: 11,
 		color: "warning"
@@ -4023,7 +4167,11 @@ function widget(lang, family) {
 		fontSize: 10,
 		color: "secondary"
 	}) : null;
-	const header = wHeader(MARK, t(lang, "AI 用量", "AI Usage"), headerTrailing, WIDGET_BRAND, win ? 24 : void 0);
+	const windowsStaleNote = win && failed && family !== "small" ? wText(t(lang, "部分未更新", "Some not updated"), {
+		fontSize: 10,
+		color: "warning"
+	}) : null;
+	const header = wHeader(MARK, t(lang, "AI 用量", "AI Usage"), headerTrailing, "#808080", win ? 24 : void 0);
 	if (!shownWithWindows.length && !shownBalances.length) return items.some((item) => item.status === "loading") ? wNote(header, t(lang, "正在读取用量…", "Reading usage…")) : wNote(header, t(lang, "尚未连接任何服务", "No services connected"), t(lang, "打开看板查看连接方法", "Open the dashboard to connect"));
 	if (!shownWithWindows.length) {
 		if (family === "small") {
@@ -4050,10 +4198,7 @@ function widget(lang, family) {
 				fontSize: 12,
 				fontWeight: 600
 			})) : null;
-			return h("Column", { gap: win ? 6 : 0 }, header, win ? null : h("Spacer"), h("Column", { gap: 2 }, wText(primary.name, {
-				fontSize: 12,
-				fontWeight: 600
-			}), wText(extraValue(primaryExtra), {
+			return h("Column", { gap: win ? 6 : 0 }, header, win ? null : h("Spacer"), h("Column", { gap: 2 }, widgetProvider(primary), wText(extraValue(primaryExtra), {
 				fontSize: win ? 22 : 26,
 				fontWeight: 700,
 				color: stale(primary) ? "secondary" : "primary"
@@ -4064,116 +4209,64 @@ function widget(lang, family) {
 		}
 		const maxItems = family === "medium" ? 3 : 6;
 		const cols = Math.min(family === "medium" ? 3 : 2, shownBalances.length);
-		return h("Column", { gap: 10 }, header, h("Spacer"), h("Grid", {
+		return h("Column", { gap: 10 }, header, windowsStaleNote, h("Spacer"), h("Grid", {
 			columns: Math.max(1, cols),
 			gap: 12,
 			alignItems: "start"
 		}, ...shownBalances.slice(0, maxItems).map((item) => widgetBalanceCell(item, lang))), h("Spacer"));
 	}
-	const pairs = urgentPairs(shownWithWindows);
+	const pairs = [...urgentPairs(shownWithWindows.filter((item) => !stale(item))), ...urgentPairs(shownWithWindows.filter(stale))];
 	const first = pairs[0];
+	const forecast = widgetForecastLine(first, lang);
+	const trend = (height) => stale(first.item) ? null : widgetTrend(first, lang, height);
 	if (family === "small") {
-		const shown = shownPct(first.window.used);
-		const barColor = widgetColor(first.item, first.window.used);
 		const second = pairs[1];
-		const fallbackBalance = !second ? shownBalances[0] : void 0;
-		if (win) return h("Column", { gap: 6 }, header, h("Column", { gap: 5 }, h("Row", {
-			gap: 6,
+		const balance = shownBalances[0];
+		const footer = second || balance ? h("Row", {
+			gap: 4,
 			alignItems: "center"
-		}, wText(`${first.item.name} · ${shortWindowLabel(first.window, lang)}`, {
-			fontSize: 12,
-			fontWeight: 600
-		}), h("Spacer"), wText(pct(shown), {
-			fontSize: 20,
-			fontWeight: 700,
-			color: valueColor(first.item, first.window.used)
-		})), h("Progress", {
-			value: shown / 100,
-			color: barColor
-		}), widgetForecastLine(first, lang)));
-		let footer = null;
-		if (second) {
-			const secondLabel = second.item.id === first.item.id ? windowLabel(second.window, lang) : `${second.item.name} · ${shortWindowLabel(second.window, lang)}`;
-			const secondShown = shownPct(second.window.used);
-			footer = h("Column", { gap: 6 }, h("Divider"), h("Row", {
-				gap: 6,
-				alignItems: "center"
-			}, wText(secondLabel, {
-				fontSize: 11,
-				color: "secondary"
-			}), h("Spacer"), wText(pct(secondShown), {
-				fontSize: 12,
-				fontWeight: 650,
-				color: valueColor(second.item, second.window.used)
-			})));
-		} else if (fallbackBalance) {
-			const extra = summaryExtra(fallbackBalance);
-			footer = h("Column", { gap: 6 }, h("Divider"), h("Row", {
-				gap: 6,
-				alignItems: "center"
-			}, wText(fallbackBalance.name, {
-				fontSize: 11,
-				color: "secondary"
-			}), h("Spacer"), wText(extraValue(extra), {
-				fontSize: 12,
-				fontWeight: 650
-			})));
-		} else if (isTrendable(first.window)) footer = widgetTrend(first, lang, 32);
-		return h("Column", { gap: 0 }, header, h("Spacer"), h("Column", { gap: 5 }, h("Row", {
-			gap: 6,
-			alignItems: "center"
-		}, wText(first.item.name, {
-			fontSize: 12,
-			fontWeight: 600
-		}), h("Spacer"), wText(shortWindowLabel(first.window, lang), {
+		}, wText(second ? `${second.item.id === first.item.id ? "" : second.item.name + " · "}${shortWindowLabel(second.window, lang)}` : balance.name, {
 			fontSize: 11,
 			color: "secondary"
-		})), wText(pct(shown), {
-			fontSize: 28,
-			fontWeight: 700,
-			color: valueColor(first.item, first.window.used)
-		}), h("Progress", {
-			value: shown / 100,
-			color: barColor
-		}), widgetForecastLine(first, lang)), h("Spacer"), footer);
+		}), h("Spacer"), wText(second ? pct(shownPct(second.window.used)) : extraValue(summaryExtra(balance)), {
+			fontSize: 12,
+			fontWeight: 600,
+			color: second ? widgetColor(second.item, second.window.used) : "primary"
+		})) : trend(24);
+		return h("Column", { gap: 4 }, header, h("Divider"), h("Spacer"), widgetQuota(first, lang, true), forecast, h("Spacer"), footer);
 	}
 	if (family === "medium") {
-		const top = pairs.slice(0, 4);
-		if (top.length <= 2) {
-			const trendLine = !win ? widgetTrend(first, lang) : null;
-			return h("Column", { gap: 8 }, header, h("Grid", {
-				columns: top.length,
-				gap: 14,
-				alignItems: "start"
-			}, ...top.map((pair) => widgetPeak(pair, lang, win ? 44 : 40))), trendLine);
-		}
-		return h("Column", { gap: 0 }, header, h("Spacer"), h("Grid", {
-			columns: top.length,
-			gap: 12,
+		const top = pairs.slice(0, win ? 2 : 4);
+		return h("Column", { gap: 5 }, header, windowsStaleNote, h("Divider"), h("Grid", {
+			columns: Math.min(top.length, 2),
+			gap: 8,
 			alignItems: "start"
-		}, ...top.map((pair) => widgetCell(pair, lang, win ? 38 : 42))), h("Spacer"));
+		}, ...top.map((pair) => widgetQuota(pair, lang))), top.length <= 2 ? win ? forecast : trend(32) ?? forecast : null, h("Spacer"));
 	}
-	const peaks = shownWithWindows.slice(0, 4).map((item) => {
-		const ranked = urgentPairs([item]);
-		return ranked.find((p) => p.window.span === 6048e5 && !p.window.name) ?? ranked[0];
-	});
-	const trendLine = widgetTrend(first, lang, win ? 50 : 56);
-	const restLimit = trendLine ? win ? 2 : 3 : 4;
-	const rest = pairs.filter((pair) => !peaks.some((peak) => peak.window === pair.window)).slice(0, restLimit);
-	const balanceRows = shownBalances.slice(0, Math.max(0, restLimit - rest.length));
-	return h("Column", { gap: 10 }, header, h("Grid", {
-		columns: peaks.length,
-		gap: 12,
-		alignItems: "start"
-	}, ...peaks.map((pair) => widgetCell(pair, lang, peaks.length > 3 ? 44 : win ? 48 : 54))), trendLine, rest.length || balanceRows.length ? h("Divider") : null, ...rest.map(({ item, window }) => {
-		const shown = shownPct(window.used);
-		return wBar(`${item.name} ${windowLabel(window, lang)}${window.resetsAt ? ` · ${compactTime(window.resetsAt)}` : ""}`, pct(shown), shown / 100, widgetColor(item, window.used));
-	}), ...balanceRows.map((item) => {
+	const providers = [first.item, ...shownWithWindows.filter((item) => item.id !== first.item.id)].slice(0, 4);
+	const balances = shownBalances.slice(0, 4 - providers.length);
+	return h("Column", { gap: 7 }, header, windowsStaleNote, h("Divider"), h("Row", {
+		gap: 6,
+		alignItems: "center"
+	}, widgetProvider(first.item, 9), wText(truncateUnits(shortWindowLabel(first.window, lang), 8), {
+		fontSize: 11,
+		color: "secondary"
+	}), h("Spacer"), wText(win || failed ? `${pct(shownPct(first.window.used))} ${modeWord(lang)}` : pct(shownPct(first.window.used)), {
+		fontSize: 18,
+		fontWeight: 650,
+		color: widgetColor(first.item, first.window.used)
+	})), forecast, trend(win ? 44 : 52), ...providers.flatMap((item) => [h("Divider"), widgetServiceRow(item, lang)]), ...balances.flatMap((item) => {
 		const extra = summaryExtra(item);
-		return h("Row", { gap: 6 }, wText(`${item.name} · ${extraLabel(extra, lang)}`, { fontSize: 12 }), h("Spacer"), wText(extraValue(extra), {
+		return [h("Divider"), h("Row", {
+			gap: 6,
+			alignItems: "center"
+		}, widgetProvider(item), wText(extraLabel(extra, lang), {
+			fontSize: 10,
+			color: "secondary"
+		}), h("Spacer"), wText(extraValue(extra), {
 			fontSize: 12,
 			fontWeight: 600
-		}));
+		}))];
 	}), h("Spacer"));
 }
 function widgetView(lang) {
@@ -4204,12 +4297,22 @@ function render(env) {
 	};
 }
 async function event(name, payload) {
+	if (name === "lifecycle" && payload?.type === "stop") {
+		unbindMediaListeners();
+		cancelInflight();
+		abortInflightRequests();
+		return;
+	}
 	if (name === "lifecycle" && payload?.type === "start") {
+		bindMediaListeners();
 		await initLanguage();
 		await probeCapabilities();
 	}
 	if (name === "system" && payload?.type === "notification.click") handleNotificationClick(payload.tag);
-	if (name === "lifecycle" && payload?.type === "expand" && lastEnv && Date.now() - lastFetch > STALE_MS) refresh();
+	if (name === "lifecycle" && payload?.type === "expand") {
+		await initLanguage();
+		if (lastEnv && Date.now() - lastFetch > STALE_MS) refresh();
+	}
 }
 var src_default = {
 	scheduled,

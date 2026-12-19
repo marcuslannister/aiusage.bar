@@ -33,6 +33,7 @@ export interface BarManifest {
   widget?: boolean;
   /** Offers `render().notch` in the screen notch (Metrix.Bar 0.3.0+). */
   notch?: boolean;
+  pauseOnBattery?: boolean;
   homepage?: string;
   license?: string;
   permissions?: {
@@ -81,6 +82,7 @@ export function renderBar(manifest: BarManifest, script: string): string {
     ["window-style", manifest.windowStyle],
     ["widget", manifest.widget ? "true" : undefined],
     ["notch", manifest.notch ? "true" : undefined],
+    ["pause-on-battery", manifest.pauseOnBattery ? "true" : undefined],
     ["homepage", manifest.homepage],
     ["license", manifest.license],
   ];

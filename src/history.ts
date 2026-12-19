@@ -230,9 +230,9 @@ export interface WindowPair {
 // then highest current usage.
 export function sortByUrgency(pairs: WindowPair[], now = Date.now()): WindowPair[] {
   const urgency = ({ item, window }: WindowPair): number => {
+    if (window.used >= 100) return Number.NEGATIVE_INFINITY;
     const fc = forecastWindow(item.id, window, now);
-    if (!fc) return Number.POSITIVE_INFINITY;
-    return fc.full ? Number.NEGATIVE_INFINITY : (fc.runsOutAt ?? Number.POSITIVE_INFINITY);
+    return fc?.runsOutAt ?? Number.POSITIVE_INFINITY;
   };
   return pairs.slice().sort((a, b) => urgency(a) - urgency(b) || b.window.used - a.window.used);
 }

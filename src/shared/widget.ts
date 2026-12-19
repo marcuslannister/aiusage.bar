@@ -4,13 +4,13 @@ import { h, type Tone, type VNode } from "./kit.ts";
 // never redrawn as time passes: times are absolute, nothing is interactive.
 
 export type Family = "small" | "medium" | "large";
-export type WidgetColor = "primary" | "secondary" | "accent" | "success" | "warning" | "error";
+export type WidgetColor = "primary" | "secondary" | "success" | "warning" | "error";
 
 const TONE_COLOR: Record<Tone, WidgetColor> = {
   success: "success",
   warning: "warning",
   danger: "error",
-  accent: "accent",
+  accent: "primary",
   muted: "secondary",
 };
 
@@ -59,34 +59,5 @@ export function wNote(header: VNode, message: string, detail?: string): VNode {
     wText(message, { fontSize: 13, fontWeight: 600, maxLines: 2 }),
     detail ? wText(detail, { fontSize: 11, color: "secondary", maxLines: 3 }) : null,
     h("Spacer"),
-  );
-}
-
-export function wRing(used: number, color: WidgetColor, size: number): VNode {
-  const value = Math.max(0, Math.min(100, used));
-  return h("Chart", {
-    type: "pie",
-    width: size,
-    height: size,
-    innerRadius: 0.72,
-    data: [
-      { value: Math.max(value, 0.001), color },
-      { value: Math.max(100 - value, 0.001), color: "#8080803d" },
-    ],
-  });
-}
-
-export function wBar(label: string, value: string, fraction: number, color: WidgetColor): VNode {
-  return h(
-    "Column",
-    { gap: 4 },
-    h(
-      "Row",
-      { gap: 6 },
-      wText(label, { fontSize: 12 }),
-      h("Spacer"),
-      wText(value, { fontSize: 12, fontWeight: 600 }),
-    ),
-    h("Progress", { value: Math.max(0, Math.min(1, fraction)), color }),
   );
 }
