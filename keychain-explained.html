@@ -1,53 +1,206 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Why “Always Allow” asks again</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f7f5ee;color:#152e38;font:18px/1.45 system-ui,sans-serif}main{max-width:900px;margin:auto;padding:4vh 5vw}h1{font-size:clamp(32px,5vw,55px);letter-spacing:-.05em;line-height:1.06;margin:12px 0}p{margin:8px 0}small{font-weight:750;letter-spacing:.12em;color:#11685e}figure{margin:24px 0 16px;background:white;border:2px solid #152e38;border-radius:24px;overflow:hidden;box-shadow:4px 5px #152e38}svg{display:block;width:100%;font:bold 25px system-ui,sans-serif;fill:#152e38}figcaption{padding:18px;text-align:center;background:#d4f2dd;font-weight:650;min-height:90px}strong{display:block;font-size:1.25em}nav{display:flex;gap:8px}button{flex:1;background:white;border:2px solid #152e38;border-radius:14px;font:inherit;font-weight:650;padding:12px 4px;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#152e38;color:white}button:focus-visible{outline:4px solid #da7900;outline-offset:2px}aside{margin-top:24px;padding:18px 22px;background:#ffe5aa;border-radius:18px}aside p{margin-bottom:0}footer{padding:18px 4px;font-size:16px}#blocked{display:none}.missing #blocked{display:inline}.missing #allowed{display:none}.missing figcaption{background:#ffdfd4}@media(max-width:520px){button{font-size:15px}main{padding:24px 4vw}figcaption{font-size:16px}}
-</style>
-<main>
-<small>AI USAGE · KEYCHAIN</small>
-<h1>Why does “Always Allow” ask again?</h1>
-<p>Think of Keychain as a locked box. Metrix.Bar needs two green checks to open it.</p>
-<figure>
-<svg viewBox="0 0 720 306" role="img" aria-labelledby="picture">
-<title id="picture">The app and its developer team both have permission.</title>
-<rect width="720" height="306" fill="#f0f5f5"/>
-<g stroke="#152e38" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
-<rect x="36" y="65" width="161" height="158" rx="36" fill="#fff"/>
-<path d="M68 175a53 53 0 0 1 98 0" fill="none" stroke="#13847b" stroke-width="17"/>
-<path d="M117 175l28-44"/><circle cx="117" cy="175" r="9"/>
-<path d="M218 146h47m-14-14 14 14-14 14" fill="none"/>
-<rect x="288" y="30" width="396" height="243" rx="24" fill="#ffce64"/>
-<rect x="310" y="53" width="352" height="197" rx="14" fill="#fffdf6"/>
-<path d="M334 102h302" stroke-width="2"/>
-<circle cx="604" cy="141" r="24" fill="#10765f" stroke="none"/><path d="M593 141l8 8 15-17" fill="none" stroke="white"/>
-<g id="allowed"><circle cx="604" cy="207" r="24" fill="#10765f" stroke="none"/><path d="M593 207l8 8 15-17" fill="none" stroke="white"/></g>
-<g id="blocked"><circle cx="604" cy="207" r="24" fill="#bc3827" stroke="none"/><path d="M595 198l18 18m0-18-18 18" stroke="white"/></g>
-</g>
-<text x="116" y="264" text-anchor="middle">Metrix.Bar</text><text x="335" y="87">Claude login</text><text x="335" y="150">App</text><text x="335" y="216">Developer team</text>
-</svg>
-<figcaption aria-live="polite"><strong>1. You click Always Allow.</strong>Both checks pass. Metrix.Bar can read the login.</figcaption>
-</figure>
-<nav aria-label="Try each step"><button aria-pressed="true">1. Allow</button><button aria-pressed="false">2. Update login</button><button aria-pressed="false">3. Restore</button></nav>
-<aside><strong>Who gives the helper permission?</strong><p>To put the missing check back after each update, a helper needs permission to change who can open the box. macOS may ask for your Keychain password. The prompt could move to the helper.</p></aside>
-<footer><b>Safer choice:</b> Let AI Usage read the usage numbers Claude Code already saves. The box stays closed. The numbers update only when Claude Code reports them.</footer>
-</main>
-<script>
-const steps = [
-  ['1. You click Always Allow.', 'Both checks pass. Metrix.Bar can read the login.'],
-  ['2. The login changes.', 'In our test, the update removed the team check. macOS asks again.'],
-  ['3. A helper puts the check back.', 'If authorized, it restores access until the next update.']
-];
-const buttons = document.querySelectorAll('button');
-buttons.forEach((button, index) => button.onclick = () => {
-  buttons.forEach((item, i) => item.setAttribute('aria-pressed', i === index));
-  document.querySelector('figure').classList.toggle('missing', index === 1);
-  document.querySelector('#picture').textContent = index === 1 ? 'The app is listed, but its developer team lost permission.' : 'The app and its developer team both have permission.';
-  const heading = document.createElement('strong');
-  heading.textContent = steps[index][0];
-  document.querySelector('figcaption').replaceChildren(heading, steps[index][1]);
-});
-</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Why “Always Allow” asks again</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f7f5ee;
+      color: #152e38;
+      font:
+        18px/1.45 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 900px;
+      margin: auto;
+      padding: 4vh 5vw;
+    }
+    h1 {
+      font-size: clamp(32px, 5vw, 55px);
+      letter-spacing: -0.05em;
+      line-height: 1.06;
+      margin: 12px 0;
+    }
+    p {
+      margin: 8px 0;
+    }
+    small {
+      font-weight: 750;
+      letter-spacing: 0.12em;
+      color: #11685e;
+    }
+    figure {
+      margin: 24px 0 16px;
+      background: white;
+      border: 2px solid #152e38;
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 4px 5px #152e38;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      font:
+        bold 25px system-ui,
+        sans-serif;
+      fill: #152e38;
+    }
+    figcaption {
+      padding: 18px;
+      text-align: center;
+      background: #d4f2dd;
+      font-weight: 650;
+      min-height: 90px;
+    }
+    strong {
+      display: block;
+      font-size: 1.25em;
+    }
+    nav {
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      flex: 1;
+      background: white;
+      border: 2px solid #152e38;
+      border-radius: 14px;
+      font: inherit;
+      font-weight: 650;
+      padding: 12px 4px;
+      color: inherit;
+      cursor: pointer;
+    }
+    button[aria-pressed="true"] {
+      background: #152e38;
+      color: white;
+    }
+    button:focus-visible {
+      outline: 4px solid #da7900;
+      outline-offset: 2px;
+    }
+    aside {
+      margin-top: 24px;
+      padding: 18px 22px;
+      background: #ffe5aa;
+      border-radius: 18px;
+    }
+    aside p {
+      margin-bottom: 0;
+    }
+    footer {
+      padding: 18px 4px;
+      font-size: 16px;
+    }
+    #blocked {
+      display: none;
+    }
+    .missing #blocked {
+      display: inline;
+    }
+    .missing #allowed {
+      display: none;
+    }
+    .missing figcaption {
+      background: #ffdfd4;
+    }
+    @media (max-width: 520px) {
+      button {
+        font-size: 15px;
+      }
+      main {
+        padding: 24px 4vw;
+      }
+      figcaption {
+        font-size: 16px;
+      }
+    }
+  </style>
+  <main>
+    <small>AI USAGE · KEYCHAIN</small>
+    <h1>Why does “Always Allow” ask again?</h1>
+    <p>Think of Keychain as a locked box. Metrix.Bar needs two green checks to open it.</p>
+    <figure>
+      <svg viewBox="0 0 720 306" role="img" aria-labelledby="picture">
+        <title id="picture">The app and its developer team both have permission.</title>
+        <rect width="720" height="306" fill="#f0f5f5" />
+        <g stroke="#152e38" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+          <rect x="36" y="65" width="161" height="158" rx="36" fill="#fff" />
+          <path d="M68 175a53 53 0 0 1 98 0" fill="none" stroke="#13847b" stroke-width="17" />
+          <path d="M117 175l28-44" />
+          <circle cx="117" cy="175" r="9" />
+          <path d="M218 146h47m-14-14 14 14-14 14" fill="none" />
+          <rect x="288" y="30" width="396" height="243" rx="24" fill="#ffce64" />
+          <rect x="310" y="53" width="352" height="197" rx="14" fill="#fffdf6" />
+          <path d="M334 102h302" stroke-width="2" />
+          <circle cx="604" cy="141" r="24" fill="#10765f" stroke="none" />
+          <path d="M593 141l8 8 15-17" fill="none" stroke="white" />
+          <g id="allowed">
+            <circle cx="604" cy="207" r="24" fill="#10765f" stroke="none" />
+            <path d="M593 207l8 8 15-17" fill="none" stroke="white" />
+          </g>
+          <g id="blocked">
+            <circle cx="604" cy="207" r="24" fill="#bc3827" stroke="none" />
+            <path d="M595 198l18 18m0-18-18 18" stroke="white" />
+          </g>
+        </g>
+        <text x="116" y="264" text-anchor="middle">Metrix.Bar</text>
+        <text x="335" y="87">Claude login</text>
+        <text x="335" y="150">App</text>
+        <text x="335" y="216">Developer team</text>
+      </svg>
+      <figcaption aria-live="polite">
+        <strong>1. You click Always Allow.</strong>Both checks pass. Metrix.Bar can read the login.
+      </figcaption>
+    </figure>
+    <nav aria-label="Try each step">
+      <button aria-pressed="true">1. Allow</button
+      ><button aria-pressed="false">2. Update login</button
+      ><button aria-pressed="false">3. Restore</button>
+    </nav>
+    <aside>
+      <strong>Who gives the helper permission?</strong>
+      <p>
+        To put the missing check back after each update, a helper needs permission to change who can
+        open the box. macOS may ask for your Keychain password. The prompt could move to the helper.
+      </p>
+    </aside>
+    <footer>
+      <b>Safer choice:</b> Let AI Usage read the usage numbers Claude Code already saves. The box
+      stays closed. The numbers update only when Claude Code reports them.
+    </footer>
+  </main>
+  <script>
+    const steps = [
+      ["1. You click Always Allow.", "Both checks pass. Metrix.Bar can read the login."],
+      [
+        "2. The login changes.",
+        "In our test, the update removed the team check. macOS asks again.",
+      ],
+      [
+        "3. A helper puts the check back.",
+        "If authorized, it restores access until the next update.",
+      ],
+    ];
+    const buttons = document.querySelectorAll("button");
+    buttons.forEach(
+      (button, index) =>
+        (button.onclick = () => {
+          buttons.forEach((item, i) => item.setAttribute("aria-pressed", i === index));
+          document.querySelector("figure").classList.toggle("missing", index === 1);
+          document.querySelector("#picture").textContent =
+            index === 1
+              ? "The app is listed, but its developer team lost permission."
+              : "The app and its developer team both have permission.";
+          const heading = document.createElement("strong");
+          heading.textContent = steps[index][0];
+          document.querySelector("figcaption").replaceChildren(heading, steps[index][1]);
+        }),
+    );
+  </script>
 </html>
