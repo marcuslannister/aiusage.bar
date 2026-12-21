@@ -11,6 +11,7 @@ pnpm build
 
 - Use the Node.js and pnpm versions declared in `package.json`. The build writes the importable bundle to `dist/aiusage.bar`.
 - Run the output in Metrix.Bar. Validate `dist/aiusage.bar` with the host before publishing. Track the rebuilt `.bar` in this project's Git repository with its source.
+- To update an installed copy, quit Metrix.Bar and run `scripts/update-in-place.sh` (macOS, needs `jq`). It keeps the instance ID, settings, and widgets, and backs up the Metrix.Bar folder first. Importing the `.bar` in the app adds a second instance.
 - Keep development tooling local to this project; the Worker has no external npm runtime dependencies. Keep credentials and development output out of Git.
 
 ## Conventions
