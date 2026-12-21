@@ -17,7 +17,7 @@
 
 ## 安装与配置
 
-1. 需要 **Metrix.Bar 0.4.7+**。下载 [aiusage.bar](dist/aiusage.bar?raw=1) 并导入 [Metrix.Bar](https://metrix.bar/)。
+1. 需要 **Metrix.Bar 0.6.0+**。下载 [aiusage.bar](dist/aiusage.bar?raw=1) 并导入 [Metrix.Bar](https://metrix.bar/)。
 2. 直接复用本机已登录的 AI 工具，无需重复配置：
    - **Claude Code**：在 macOS 上自动读取 Claude Code 的系统钥匙串登录项，或读取 `~/.claude/.credentials.json`（路径可在设置中修改）；也可在设置中手动粘贴访问令牌或凭据 JSON，含刷新令牌时会自动续期。
    - **Codex**：运行 `codex login` 完成登录，自动读取 `~/.codex/auth.json` 并在过期时自动刷新。

@@ -1,6 +1,6 @@
 {
   "name": "aiusage-bar",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Monitor Claude Code, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in Metrix.Bar.",
   "homepage": "https://github.com/miantiao-me/aiusage.bar",

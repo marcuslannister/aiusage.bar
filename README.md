@@ -17,7 +17,7 @@ Keep track of subscription quotas for **Claude Code, Codex, Gemini, and Grok** a
 
 ## Install & Setup
 
-1. Requires **Metrix.Bar 0.4.7+**. Download [aiusage.bar](dist/aiusage.bar?raw=1) and import it into [Metrix.Bar](https://metrix.bar/).
+1. Requires **Metrix.Bar 0.6.0+**. Download [aiusage.bar](dist/aiusage.bar?raw=1) and import it into [Metrix.Bar](https://metrix.bar/).
 2. Sign in with the AI tools you already use — connected accounts are detected automatically:
    - **Claude Code**: Automatically reads your existing Claude Code login (macOS Keychain or `~/.claude/.credentials.json`). You can also paste an access token or credentials JSON in dashboard settings; tokens with a refresh token renew automatically.
    - **Codex**: Run `codex login` once; reads `~/.codex/auth.json` and refreshes expired tokens automatically.
