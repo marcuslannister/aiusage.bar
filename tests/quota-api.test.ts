@@ -140,7 +140,14 @@ const SIGN_IN_AGAIN = "登录已过期，请运行 claude 重新登录";
 
 // Fake Claude sign-in. Each test uses its own file token, because the renewal cache outlives a test.
 function claudeHost(file: string, keychain: (account: string) => string) {
-  const log = { keychainReads: 0, requests: [] as string[], rejected: "", renewalStatus: 200 };
+  const log = {
+    keychainReads: 0,
+    requests: [] as string[],
+    rejected: "",
+    renewalStatus: 200,
+    // Usage API status for each access token that does not succeed.
+    usage: {} as Record<string, number>,
+  };
   Object.assign($metrix, {
     userName: "alice",
     secret: () => "",
@@ -160,7 +167,9 @@ function claudeHost(file: string, keychain: (account: string) => string) {
     }
     const bearer = new Headers(init?.headers).get("Authorization") ?? "";
     log.requests.push(bearer);
-    if (bearer === `Bearer ${log.rejected}`) return new Response(null, { status: 401 });
+    const token = bearer.slice("Bearer ".length);
+    const status = token === log.rejected ? 401 : log.usage[token];
+    if (status) return new Response(null, { status });
     return Response.json({ five_hour: { utilization: 33 } });
   };
   return log;
@@ -303,12 +312,105 @@ test("drops a rejected token in memory when a renewal does not fix it", async ()
     keychain = oauth("recovery", Date.now() + 3_600_000);
     log.rejected = `${name}-refresh-renewed`;
     log.renewalStatus = renewalStatus;
-    assert.equal((await loadProvider("claude")).status, "error");
+    assert.equal((await loadProvider("claude")).status, "ok", name);
 
     log.rejected = "";
     log.requests.length = 0;
     await loadProvider("claude");
     assert.deepEqual(log.requests, [next], name);
+  }
+});
+
+const live = (name: string) => oauth(name, Date.now() + 3_600_000);
+
+test("falls back to the Keychain when the server rejects a live default-file token", async () => {
+  const log = claudeHost(live("repro"), () => live("kc-repro"));
+  log.rejected = "repro";
+  log.renewalStatus = 400;
+  for (const poll of [1, 2]) {
+    log.keychainReads = 0;
+    log.requests.length = 0;
+    const usage = await loadProvider("claude");
+    assert.equal(usage.status, "ok", `poll ${poll}`);
+    assert.equal(usage.windows[0]?.used, 33);
+    assert.deepEqual(log.requests, ["Bearer repro", "renew repro-refresh", "Bearer kc-repro"]);
+    assert.equal(log.keychainReads, 1);
+  }
+});
+
+test("falls back to the Keychain when a rejected default-file token cannot renew", async () => {
+  const log = claudeHost("bare-token", () => live("kc-bare"));
+  log.rejected = "bare-token";
+  const claudeCredentials = `/Users/${$metrix.userName}/.claude/.credentials.json`;
+  const usage = await loadProvider("claude", { claudeCredentials });
+  assert.equal(usage.status, "ok");
+  assert.deepEqual(log.requests, ["Bearer bare-token", "Bearer kc-bare"]);
+});
+
+for (const [name, keychain, message] of [
+  ["is missing", undefined, SIGN_IN_AGAIN],
+  ["is empty", "", SIGN_IN_AGAIN],
+  ["can still renew", expired("kc-refresh"), USE_CLAUDE_CODE],
+  ["has an expired renewal token", expired("kc-refresh", 1), SIGN_IN_AGAIN],
+] as const) {
+  test(`reports what to do when a live file token is rejected and the Keychain record ${name}`, async () => {
+    const log = claudeHost(live(`dead ${name}`), () => {
+      if (keychain === undefined) throw new Error("not found");
+      return keychain;
+    });
+    log.rejected = `dead ${name}`;
+    log.renewalStatus = 400;
+    const usage = await loadProvider("claude", {}, "zh");
+    assert.equal(usage.error, message);
+    assert.deepEqual(log.requests, [`Bearer dead ${name}`, `renew dead ${name}-refresh`]);
+  });
+}
+
+test("keeps the outage error when a rejected token has no Keychain replacement", async () => {
+  const log = claudeHost(live("dead-outage"), () => "");
+  log.rejected = "dead-outage";
+  log.renewalStatus = 503;
+  const usage = await loadProvider("claude");
+  assert.equal(usage.error, "HTTP 503");
+});
+
+test("stops when the server also rejects the Keychain token", async () => {
+  const log = claudeHost(live("dead-both"), () => live("kc-dead"));
+  log.usage = { "dead-both": 401, "kc-dead": 401 };
+  log.renewalStatus = 400;
+  const usage = await loadProvider("claude", {}, "zh");
+  assert.equal(usage.error, SIGN_IN_AGAIN);
+  assert.deepEqual(log.requests, ["Bearer dead-both", "renew dead-both-refresh", "Bearer kc-dead"]);
+});
+
+test("never replaces a rejected manual override or user-selected file with the Keychain", async () => {
+  for (const source of ["override", "selected"]) {
+    const log = claudeHost(live(source), () => live("kc-other"));
+    if (source === "override") Object.assign($metrix, { secret: () => live(source) });
+    log.rejected = source;
+    log.renewalStatus = 400;
+    const usage = await loadProvider(
+      "claude",
+      source === "selected" ? { claudeCredentials: "~/work/claude.json" } : {},
+    );
+    assert.equal(usage.error, "HTTP 400", source);
+    assert.deepEqual(log.requests, [`Bearer ${source}`, `renew ${source}-refresh`]);
+    assert.equal(log.keychainReads, 0);
+  }
+});
+
+test("does not read the Keychain for a usage error other than 401", async () => {
+  const cases: Array<[string, Record<string, number>]> = [
+    ["limited", { limited: 429 }],
+    ["broken", { broken: 500 }],
+    // The renewal works and the usage API then fails.
+    ["renewed", { renewed: 401, "renewed-refresh-renewed": 500 }],
+  ];
+  for (const [name, statuses] of cases) {
+    const log = claudeHost(live(name), () => live("kc-unused"));
+    log.usage = statuses;
+    assert.equal((await loadProvider("claude")).status, "error", name);
+    assert.equal(log.keychainReads, 0, name);
   }
 });
 

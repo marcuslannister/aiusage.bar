@@ -241,12 +241,17 @@ function parseClaude(raw: string): Credentials | undefined {
   }
 }
 
-// accessOnly: the record belongs to Claude Code, so the dashboard must not use its refresh token.
-// message: what the user must do, because Claude Code's record has no live token.
-async function readClaudeRaw(
-  credPath: string,
-  lang: Lang,
-): Promise<{ raw: string; accessOnly?: boolean; message?: string }> {
+type ClaudeSource = {
+  raw: string;
+  // The record belongs to Claude Code, so the dashboard must not use its refresh token.
+  accessOnly?: boolean;
+  // The record is the default file, so a live Keychain token can replace it.
+  isDefault?: boolean;
+  // What the user must do, because Claude Code's record has no live token.
+  message?: string;
+};
+
+async function readClaudeRaw(credPath: string, lang: Lang): Promise<ClaudeSource> {
   // 1. Manual secret override (highest priority)
   try {
     const secret = $metrix.secret("claude");
@@ -273,10 +278,20 @@ async function readClaudeRaw(
       DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`),
     ].includes(credPath.trim());
     const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
-    if (!isDefault || isLive(cred)) return { raw: fileText };
+    if (!isDefault || isLive(cred)) return { raw: fileText, isDefault };
   }
 
   // 3. macOS Keychain automatic read (Claude Code-credentials)
+  const { raw, message } = await readClaudeKeychain(lang);
+  if (raw) return { raw, accessOnly: true };
+
+  // Nothing better than the expired file; its refresh token may still work.
+  if (fileText) return { raw: fileText, isDefault: true, message };
+  throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
+}
+
+// The live record of Claude Code, or what the user must do because there is no live token.
+async function readClaudeKeychain(lang: Lang): Promise<{ raw?: string; message?: string }> {
   let message: string | undefined;
   const allowKeychain = !$metrix.platform || $metrix.platform === "darwin";
   if (allowKeychain && typeof $metrix.readCredential === "function") {
@@ -300,7 +315,7 @@ async function readClaudeRaw(
           // Use a live token only, and never Claude Code's refresh token:
           // renewing it from here could sign Claude Code out.
           const cred = parseClaude(item);
-          if (isLive(cred)) return { raw: item, accessOnly: true };
+          if (isLive(cred)) return { raw: item };
           const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
           message ??= errorLabel(renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN, lang);
         } catch {
@@ -310,9 +325,7 @@ async function readClaudeRaw(
     }
   }
 
-  // Nothing better than the expired file; its refresh token may still work.
-  if (fileText) return { raw: fileText, message };
-  throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
+  return { message };
 }
 
 // A token without an expiry time counts as live; a record without a token does not.
@@ -360,9 +373,11 @@ async function fetchClaude(
   options: BuiltinOptions,
   lang: Lang,
   secrets: string[],
+  // Set only for the retry with Claude Code's record.
+  replacement?: ClaudeSource,
 ): Promise<ProviderUsage> {
-  const credPath = options.claudeCredentials || DEFAULT_CLAUDE_PATH;
-  const { raw, accessOnly, message } = await readClaudeRaw(credPath, lang);
+  const { raw, accessOnly, isDefault, message } =
+    replacement ?? (await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang));
   let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
   if (!cred) throw new Error(message ?? t(lang, "凭据格式无效", "Invalid credentials format"));
   secrets.push(cred.access);
@@ -400,16 +415,30 @@ async function fetchClaude(
     data = await load(cred.access);
   } catch (error) {
     if (!/HTTP 401/.test(errorText(error))) throw error;
-    if (!cred.refresh) throw new Error(message ?? errorLabel(SIGN_IN_AGAIN, lang));
+    let renewed = false;
     try {
       cred = await refreshClaude(cred, lang, secrets);
+      renewed = true;
       claudeCache = { source: raw, value: cred };
       data = await load(cred.access);
     } catch (retryError) {
       // The server refuses the renewal or the renewed token: forget it, so that the next poll
       // reads the file and the Keychain again. An outage keeps it.
-      if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = undefined;
-      throw retryError;
+      const reason = errorText(retryError);
+      const refused = /HTTP (400|401|403)/.test(reason);
+      if (refused) claudeCache = undefined;
+      // Only the default file gives way to the Keychain.
+      // After a good renewal, only another 401 says that the token is dead.
+      if (!isDefault || (renewed && !/HTTP 401/.test(reason))) throw retryError;
+      // shortcut: each poll tries the rejected file again until it changes or expires;
+      // remember the rejected text if these two extra requests cost too much.
+      const keychain = await readClaudeKeychain(lang);
+      if (keychain.raw) {
+        return fetchClaude(options, lang, secrets, { raw: keychain.raw, accessOnly: true });
+      }
+      // An outage can pass. A refusal or a missing refresh token needs the user.
+      if (cred.refresh && !refused) throw retryError;
+      throw new Error(keychain.message ?? errorLabel(SIGN_IN_AGAIN, lang));
     }
   }
 
