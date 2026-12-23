@@ -9,7 +9,8 @@
   "scripts": {
     "build": "vp build",
     "check": "vp check",
-    "test": "vp test"
+    "test": "vp test",
+    "verify": "vp check && vp test && vp build"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
