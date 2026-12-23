@@ -1481,19 +1481,34 @@ async function readJSONFile(path, lang) {
 	const text = await readFileText(path, lang);
 	return JSON.parse(text);
 }
+var HttpError = class extends Error {
+	status;
+	constructor(status, message) {
+		super(message);
+		this.name = "HttpError";
+		this.status = status;
+	}
+};
+function httpStatus(error) {
+	return error instanceof HttpError ? error.status : void 0;
+}
+function isAuthRejection(error) {
+	const status = httpStatus(error);
+	return status === 400 || status === 401 || status === 403;
+}
 async function requestJSON(url, init, lang, rateLimitMessage, secrets = []) {
 	const response = await fetchWithTimeout(url, init, 15e3);
 	if (response.status === 429 && rateLimitMessage) throw new Error(rateLimitMessage);
 	if (!response.ok) {
 		const body = await response.text().catch(() => "");
 		const snippet = body ? sanitizeErrorText(body, secrets).slice(0, 120) : "";
-		throw new Error(`HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`);
+		throw new HttpError(response.status, `HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`);
 	}
 	return await response.json();
 }
 function providerError(id, error, lang, secrets = []) {
 	const message = sanitizeErrorText(errorText(error), secrets);
-	const missing = /ENOENT|空文件|empty file|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|not signed in|未配置凭据|credentials not configured/i.test(message);
+	const missing = httpStatus(error) === void 0 && /ENOENT|空文件|empty file|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|not signed in|未配置凭据|credentials not configured/i.test(message);
 	return {
 		id,
 		kind: "builtin",
@@ -1638,7 +1653,7 @@ async function fetchClaude(options, lang, secrets) {
 	};
 	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
 		cred = await refreshClaude(cred, lang, secrets).catch((error) => {
-			throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+			throw message && isAuthRejection(error) ? new Error(message) : error;
 		});
 		claudeCache = {
 			source: raw,
@@ -1654,7 +1669,7 @@ async function fetchClaude(options, lang, secrets) {
 	try {
 		data = await load(cred.access);
 	} catch (error) {
-		if (!/HTTP 401/.test(errorText(error))) throw error;
+		if (httpStatus(error) !== 401) throw error;
 		if (!cred.refresh) throw new Error(message ?? errorLabel("登录已过期，请运行 claude 重新登录", lang));
 		try {
 			cred = await refreshClaude(cred, lang, secrets);
@@ -1664,7 +1679,7 @@ async function fetchClaude(options, lang, secrets) {
 			};
 			data = await load(cred.access);
 		} catch (retryError) {
-			if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = void 0;
+			if (isAuthRejection(retryError)) claudeCache = void 0;
 			throw retryError;
 		}
 	}
@@ -1779,9 +1794,9 @@ async function fetchCodex(options, lang, secrets) {
 	try {
 		data = await load(cred.access);
 	} catch (error) {
-		const message = errorText(error);
-		if (!/HTTP 401/.test(message)) {
-			if (/HTTP 403/.test(message)) throw new Error(t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."));
+		const status = httpStatus(error);
+		if (status !== 401) {
+			if (status === 403) throw new Error(t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."));
 			throw error;
 		}
 		cred = await refreshCodex(cred, lang, secrets);
