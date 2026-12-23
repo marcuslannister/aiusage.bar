@@ -1,4 +1,4 @@
-import { iconDataUri, languageInput, type BarManifest } from "./src/shared/manifest.ts";
+import { iconDataUri, languageInput, REFRESH_MS, type BarManifest } from "./src/shared/manifest.ts";
 
 const mark = iconDataUri(
   `<path d="M4.2 15a8 8 0 1 1 15.6 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -23,7 +23,7 @@ const manifest: BarManifest = {
   },
   icon: mark,
   category: "ai",
-  refresh: "5m",
+  refresh: `${REFRESH_MS / 60_000}m`,
   material: "solid",
   openMode: "flyout",
   windowStyle: "standard",

@@ -1,22 +1,25 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vite-plus/test";
+import { afterEach, test, vi } from "vite-plus/test";
 import type { ProviderUsage } from "../src/types.ts";
 import { capture, click, find, host, nodes, text } from "./helpers.ts";
 
 host();
 let incoming: ProviderUsage[] = [];
-vi.mock("../src/api.ts", () => ({
-  BUILTIN_IDS: ["claude", "codex", "gemini", "grok"],
-  NAMES: { claude: "Claude", codex: "Codex", gemini: "Gemini", grok: "Grok" },
-  USAGE_URLS: {
-    claude: "https://claude.ai/settings/usage",
-    codex: "https://chatgpt.com/settings/usage?tab=overview",
-    gemini: "https://gemini.google.com",
-    grok: "https://grok.com",
-  },
-  clearBuiltinCaches: () => {},
-  loadAll: async () => incoming,
-}));
+// The cache tests run the real provider layer; all other tests return `incoming`.
+let live = false;
+// `restoreMocks` in vite.config.ts restores the spies.
+afterEach(() => {
+  live = false;
+  vi.unstubAllGlobals();
+});
+vi.mock("../src/api.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/api.ts")>();
+  return {
+    ...real,
+    loadAll: async (...args: Parameters<typeof real.loadAll>) =>
+      live ? real.loadAll(...args) : incoming,
+  };
+});
 const state = await import("../src/state.ts");
 const { notchView, renderPanel, trayView, widgetView } = await import("../src/views.ts");
 
@@ -640,6 +643,23 @@ test("renders rich tray.content, respects forecast confidence threshold, keeps s
   vi.restoreAllMocks();
 });
 
+test("shows the Claude sign-in messages in the panel language", async () => {
+  incoming = [
+    {
+      id: "claude",
+      kind: "builtin",
+      name: "Claude",
+      status: "error",
+      error: "令牌已过期，使用一次 Claude Code 即可续期",
+      windows: [],
+    },
+    ...missing(["codex", "gemini", "grok"]),
+  ];
+  await state.refresh();
+  assert.match(text(renderPanel("en")), /Token expired\. Use Claude Code to renew it\./);
+  assert.match(text(renderPanel("zh")), /使用一次 Claude Code/);
+});
+
 test("keeps a non-resetting full quota ahead of forecasts and bounds all widget meters", async () => {
   state.resetRelayStateForTest([
     {
@@ -822,4 +842,257 @@ test("places safeArea inside Themed, gates relay controls, compacts balance notc
   await event("lifecycle", { type: "expand" });
   vi.unstubAllGlobals();
   state.resetRelayStateForTest([]);
+});
+
+// A Claude login with an old default file and a live Keychain token, so that one fetch reads
+// both. `log` records each Claude credential read and API call.
+function claudeCacheHost() {
+  const host = {
+    log: [] as string[],
+    sent: [] as string[],
+    used: 10,
+    resetsAt: undefined as number | undefined,
+    status: 200,
+    secret: "",
+    now: Date.UTC(2026, 11, 1, 8),
+    // How long an API call takes.
+    latency: 0,
+    // Holds the Codex read, so that a refresh stays in flight until the returned call.
+    gate: Promise.resolve(),
+    hold() {
+      let release = () => {};
+      host.gate = new Promise<void>((resolve) => (release = resolve));
+      return release;
+    },
+  };
+  const cred = (accessToken: string, expiresAt: number) =>
+    JSON.stringify({ claudeAiOauth: { accessToken, expiresAt } });
+  vi.spyOn(Date, "now").mockImplementation(() => host.now);
+  vi.stubGlobal("$metrix", {
+    ...$metrix,
+    platform: "darwin",
+    secret: (name: string) => (name === "claude" ? host.secret : ""),
+    readFile: async (path: string) => {
+      if (path.includes("codex")) await host.gate;
+      if (!path.includes("claude")) throw new Error("ENOENT");
+      host.log.push("file");
+      return cred("file", 1);
+    },
+    readCredential: async () => {
+      host.log.push("keychain");
+      return cred("keychain", host.now + 3_600_000);
+    },
+  });
+  vi.stubGlobal("fetch", async () => {
+    host.log.push("api");
+    host.now += host.latency;
+    return host.status === 200
+      ? Response.json({ five_hour: { utilization: host.used, resets_at: host.resetsAt } })
+      : new Response("", { status: host.status });
+  });
+  vi.stubGlobal(
+    "Notification",
+    class {
+      constructor(title: string) {
+        host.sent.push(title);
+      }
+    },
+  );
+  state.resetRelayStateForTest([]);
+  state.syncInputs({});
+  live = true;
+  return host;
+}
+
+const MINUTE = 60_000;
+const FETCH = ["file", "keychain", "api"];
+const claudeItem = () => state.items.find((item) => item.id === "claude")!;
+const idle = () => vi.waitFor(() => assert.equal(state.loading, false));
+
+test("reuses a fresh Claude result and fetches again one interval after the fetch began", async () => {
+  const { event, scheduled } = await import("../src/index.ts");
+  const host = claudeCacheHost();
+  host.latency = 500;
+  let began = host.now;
+  await scheduled({ inputs: {}, reason: "initial" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+
+  host.now = began + 5 * MINUTE - 1000;
+  host.used = 20;
+  await scheduled({ inputs: {}, reason: "interval" });
+  assert.deepEqual(host.log, []);
+  assert.equal(claudeItem().status, "ok");
+  assert.equal(claudeItem().windows[0]?.used, 10);
+  assert.equal(claudeItem().updatedAt, began + 500);
+  assert.equal(state.updatedAt, began + 500);
+
+  // The result arrived 500 ms after the fetch began, but the next tick must not wait for that.
+  began += 5 * MINUTE;
+  host.now = began;
+  await scheduled({ inputs: {}, reason: "interval" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+  assert.equal(claudeItem().windows[0]?.used, 20);
+  assert.equal(claudeItem().updatedAt, began + 500);
+
+  // Delays differ between ticks, so one can measure a little less than an interval.
+  host.now = began + 5 * MINUTE - 20;
+  await scheduled({ inputs: {}, reason: "interval" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+
+  // Expanding the panel is automatic too: a recent panel refresh still counts.
+  host.now += 4 * MINUTE;
+  await state.refresh();
+  host.log.length = 0;
+  host.now += 2 * MINUTE;
+  await event("lifecycle", { type: "expand" });
+  await idle();
+  assert.deepEqual(host.log, []);
+});
+
+test("keeps the last Claude result on a failed refresh and retries on the next automatic one", async () => {
+  const { scheduled } = await import("../src/index.ts");
+  const host = claudeCacheHost();
+  await scheduled({ inputs: {}, reason: "initial" });
+  host.log.length = 0;
+
+  // The panel buttons and the host's Refresh menu item both skip the cache.
+  host.now += MINUTE;
+  await state.refresh();
+  assert.deepEqual(host.log.splice(0), FETCH);
+  host.now += MINUTE;
+  host.used = 30;
+  await scheduled({ inputs: {}, reason: "manual" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+  const success = host.now;
+
+  const failed = () => {
+    assert.equal(claudeItem().status, "error");
+    assert.equal(claudeItem().windows[0]?.used, 30);
+    assert.equal(claudeItem().updatedAt, success);
+    assert.equal(state.updatedAt, success);
+  };
+  host.status = 500;
+  host.now += MINUTE;
+  await state.refresh();
+  assert.deepEqual(host.log.splice(0), FETCH);
+  failed();
+
+  // A failure is not cached, although the last success is recent.
+  host.now += MINUTE;
+  await scheduled({ inputs: {}, reason: "interval" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+  failed();
+
+  host.status = 200;
+  host.used = 40;
+  host.now += MINUTE;
+  await scheduled({ inputs: {}, reason: "interval" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+  assert.equal(claudeItem().status, "ok");
+  assert.equal(claudeItem().windows[0]?.used, 40);
+  assert.equal(claudeItem().updatedAt, host.now);
+});
+
+test("drops the Claude result only on a Claude settings change or a stop", async () => {
+  const { event, scheduled } = await import("../src/index.ts");
+  const host = claudeCacheHost();
+  const sync = (inputs: Record<string, unknown>) => scheduled({ inputs, reason: "inputs-changed" });
+  const start = host.now;
+  await sync({});
+  host.log.length = 0;
+
+  host.now += MINUTE;
+  await sync({ codexAuth: "~/other/auth.json", displayMode: "remaining", trayStyle: "compact" });
+  assert.deepEqual(host.log, []);
+  assert.equal(claudeItem().status, "ok");
+  assert.equal(claudeItem().updatedAt, start);
+  assert.equal(state.updatedAt, start);
+  // A lower reminder level applies to the cached result at once.
+  assert.deepEqual(host.sent, []);
+  await sync({ codexAuth: "~/other/auth.json", threshold: 5 });
+  assert.deepEqual(host.log, []);
+  assert.deepEqual(host.sent, ["Claude 10%"]);
+
+  await event("lifecycle", { type: "stop" });
+  await sync({ codexAuth: "~/other/auth.json" });
+  assert.deepEqual(host.log.splice(0), FETCH);
+
+  await sync({ claudeCredentials: "~/work/claude.json" });
+  // A file that the user selected wins over the Keychain.
+  assert.deepEqual(host.log.splice(0), ["file", "api"]);
+
+  host.secret = "manual-token";
+  await sync({ claudeCredentials: "~/work/claude.json" });
+  assert.deepEqual(host.log.splice(0), ["api"]);
+});
+
+test("keeps the manual intent of a refresh queued behind another one", async () => {
+  const host = claudeCacheHost();
+  await state.refresh();
+  host.log.length = 0;
+  for (const [queued, expected] of [
+    [[false], []],
+    [[false, true, false], FETCH],
+  ] as const) {
+    const release = host.hold();
+    const first = state.refresh(false);
+    for (const manual of queued) void state.refresh(manual);
+    release();
+    await first;
+    await idle();
+    assert.deepEqual(host.log.splice(0), expected);
+  }
+});
+
+test("keeps a manual request when a Codex settings change cancels its run", async () => {
+  const { scheduled } = await import("../src/index.ts");
+  const host = claudeCacheHost();
+  await state.refresh();
+  host.log.length = 0;
+  const apiCalls = () => host.log.splice(0).filter((entry) => entry === "api").length;
+
+  // A manual refresh waits behind an automatic run, or the cancelled run itself is manual.
+  for (const queued of [true, false]) {
+    host.now += MINUTE;
+    const release = host.hold();
+    const cancelled = state.refresh(!queued);
+    if (queued) void state.refresh();
+    const replacement = scheduled({
+      inputs: { codexAuth: `~/codex-${queued}.json` },
+      reason: "inputs-changed",
+    });
+    release();
+    await Promise.all([cancelled, replacement]);
+    await idle();
+    // A cancelled manual run has made its own call before the replacement.
+    assert.equal(apiCalls(), queued ? 1 : 2);
+    assert.equal(claudeItem().updatedAt, host.now);
+
+    // The request is used once.
+    await state.refresh(false);
+    assert.equal(apiCalls(), 0);
+  }
+});
+
+test("sends no reminder from a reused result after its window has reset", async () => {
+  const { scheduled } = await import("../src/index.ts");
+  const host = claudeCacheHost();
+  host.used = 80;
+  // The window resets two minutes after the fetch.
+  for (const [elapsed, sent] of [
+    [MINUTE, ["Claude 80%"]],
+    [2 * MINUTE, []],
+    [3 * MINUTE, []],
+  ] as const) {
+    host.now += 60 * MINUTE; // A new quota cycle.
+    host.resetsAt = host.now + 2 * MINUTE;
+    await scheduled({ inputs: { threshold: 90 }, reason: "manual" });
+    host.log.length = 0;
+
+    host.now += elapsed;
+    await scheduled({ inputs: { threshold: 75 }, reason: "inputs-changed" });
+    assert.deepEqual(host.log, []);
+    assert.deepEqual(host.sent.splice(0), sent);
+    assert.equal(Boolean(state.activeNotchActivity()), sent.length > 0);
+  }
 });

@@ -40,6 +40,8 @@ import {
   type Tone,
   type VNode,
 } from "./shared/kit.ts";
+import { errorLabel } from "./shared/lang.ts";
+import { REFRESH_MS } from "./shared/manifest.ts";
 import {
   wIcon,
   wColor,
@@ -421,7 +423,7 @@ function connected(): ProviderUsage[] {
 }
 
 function stale(item: ProviderUsage): boolean {
-  return item.status !== "ok" || freshness(item.updatedAt ?? 0, 300_000, "en").stale;
+  return item.status !== "ok" || freshness(item.updatedAt ?? 0, REFRESH_MS, "en").stale;
 }
 
 function urlOf(item: ProviderUsage): string | undefined {
@@ -1159,7 +1161,7 @@ function detailHeader(item: ProviderUsage, lang: Lang, showBack: boolean): VNode
                 `刷新失败 · ${when(item.updatedAt, lang)}`,
                 `Refresh failed · ${when(item.updatedAt, lang)}`,
               )
-            : (item.error ?? t(lang, "获取失败", "Fetch failed")),
+            : (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed")),
           tone: "warning",
         }
       : null;
@@ -1236,7 +1238,7 @@ function detailBody(item: ProviderUsage, selectedKey: string, lang: Lang): VNode
           "Row",
           { tw: "items-center gap-2 mx-4 mt-2 px-3 py-2 rounded-lg bg-surface min-w-0" },
           Icon("alert", 14, "warning"),
-          T(item.error ?? t(lang, "获取失败", "Fetch failed"), {
+          T(errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"), {
             tw: "flex-1 min-w-0 text-[11px] text-warning leading-snug",
             wrap: true,
           }),
@@ -1343,8 +1345,8 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
     item.status === "error"
       ? T(
           hasMetrics(item)
-            ? `${t(lang, "未更新", "Not updated")} · ${item.error ?? ""}`
-            : (item.error ?? t(lang, "获取失败", "Fetch failed")),
+            ? `${t(lang, "未更新", "Not updated")} · ${errorLabel(item.error, lang) ?? ""}`
+            : (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed")),
           {
             tw: "min-w-0 max-w-[148px] text-right text-[11px] text-warning truncate",
             tooltip: item.updatedAt
@@ -1353,7 +1355,7 @@ function providerHeaderContent(item: ProviderUsage, lang: Lang): VNode {
                   `显示 ${when(item.updatedAt, lang)} 的数据`,
                   `Showing data from ${when(item.updatedAt, lang)}`,
                 )
-              : item.error,
+              : errorLabel(item.error, lang),
           },
         )
       : item.status === "loading" && !hasMetrics(item)
@@ -1491,7 +1493,7 @@ function connectGuideRow(item: ProviderUsage, lang: Lang): VNode {
     item.status === "loading"
       ? t(lang, "读取中…", "Reading…")
       : item.status === "error"
-        ? (item.error ?? t(lang, "获取失败", "Fetch failed"))
+        ? (errorLabel(item.error, lang) ?? t(lang, "获取失败", "Fetch failed"))
         : hint(builtinId, lang);
   return h(
     "Row",
@@ -2111,7 +2113,7 @@ export function trayView(lang: Lang) {
   const failed = items.filter(
     (item) =>
       isActionableError(item, anyConnected) ||
-      (hasMetrics(item) && freshness(item.updatedAt ?? 0, 300_000, lang).stale),
+      (hasMetrics(item) && freshness(item.updatedAt ?? 0, REFRESH_MS, lang).stale),
   );
 
   const distinctProviders = new Set(fresh.filter(hasMetrics).map((i) => i.id)).size;
@@ -2199,7 +2201,7 @@ export function notchView(lang: Lang) {
           loading
             ? t(lang, "正在读取用量…", "Reading usage…")
             : anyError
-              ? (anyError.error ?? t(lang, "配额未更新", "Usage not updated"))
+              ? (errorLabel(anyError.error, lang) ?? t(lang, "配额未更新", "Usage not updated"))
               : t(lang, "尚未连接任何服务", "No services connected"),
           {
             fontSize: 12,
