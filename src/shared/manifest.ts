@@ -1,3 +1,6 @@
+// The periodic refresh, and how long an automatic refresh reuses a Claude result.
+export const REFRESH_MS = 5 * 60_000;
+
 export interface BarInput {
   name: string;
   type: "string" | "integer" | "number" | "bool" | "secret" | "file" | "select";

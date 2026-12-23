@@ -855,9 +855,10 @@ export async function loadAll(
   relays: RelayConfig[] = [],
   relayTokens: Record<string, string> = {},
   lang: Lang = currentLang(),
+  builtins: BuiltinProviderId[] = BUILTIN_IDS,
 ): Promise<ProviderUsage[]> {
   return Promise.all([
-    ...BUILTIN_IDS.map((id) => loadProvider(id, options, lang)),
+    ...builtins.map((id) => loadProvider(id, options, lang)),
     ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang)),
   ]);
 }

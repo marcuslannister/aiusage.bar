@@ -52,6 +52,7 @@ import {
   writeJSON,
   type Lang,
 } from "./shared/kit.ts";
+import { REFRESH_MS } from "./shared/manifest.ts";
 import {
   type DisplayMode,
   type Forecast,
@@ -140,8 +141,10 @@ export let formError = "";
 
 let refreshVersion = 0;
 let resetVersion = 0;
-let refreshQueued = false;
-let lastCredKey: string | null = null;
+// The `manual` argument of the queued refresh; undefined when none is queued.
+let refreshQueued: boolean | undefined;
+let lastClaudeKey: string | null = null;
+let lastCodexAuth: string | null = null;
 const itemVersions = new Map<ProviderId, number>();
 
 function readClaudeSecret(): string {
@@ -224,27 +227,31 @@ export function syncInputs(inputs: Record<string, unknown>): void {
     claudeCredentials: claudeCredentials || undefined,
     codexAuth: codexAuth || undefined,
   };
-  const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
-  if (lastCredKey !== null && lastCredKey !== credKey) {
-    lastCredKey = credKey;
-    resetBuiltinsForCredentialChange();
-  } else {
-    lastCredKey = credKey;
-  }
+  const claudeKey = `${claudeCredentials}|${readClaudeSecret()}`;
+  const claudeChanged = lastClaudeKey !== null && lastClaudeKey !== claudeKey;
+  const codexChanged = lastCodexAuth !== null && lastCodexAuth !== codexAuth;
+  lastClaudeKey = claudeKey;
+  lastCodexAuth = codexAuth;
+  if (claudeChanged || codexChanged) resetBuiltinsForCredentialChange(claudeChanged);
 }
 
-function resetBuiltinsForCredentialChange(): void {
+function resetBuiltinsForCredentialChange(claudeChanged: boolean): void {
   resetVersion++;
   refreshVersion++;
-  refreshQueued = false;
+  refreshQueued = undefined;
   loading = false;
   refreshingRelays.clear();
   abortInflightRequests();
   clearBuiltinCaches();
   for (const id of BUILTIN_IDS) itemVersions.delete(id);
   const relayItems = items.filter((item) => item.kind === "relay");
-  items = [...BUILTIN_IDS.map(pendingBuiltin), ...relayItems];
-  if (!relayItems.some((item) => item.status === "ok")) updatedAt = 0;
+  // The Claude item is also the usage cache, so only a Claude change drops it.
+  const claude = claudeChanged ? undefined : items.find((item) => item.id === "claude");
+  items = [
+    ...BUILTIN_IDS.map((id) => (id === "claude" && claude) || pendingBuiltin(id)),
+    ...relayItems,
+  ];
+  if (!items.some((item) => item.status === "ok")) updatedAt = 0;
   notchActivity = undefined;
   notchAlerted = {};
 }
@@ -252,7 +259,7 @@ function resetBuiltinsForCredentialChange(): void {
 export function cancelInflight(): void {
   resetVersion++;
   refreshVersion++;
-  refreshQueued = false;
+  refreshQueued = undefined;
   loading = false;
   refreshingRelays.clear();
   abortInflightRequests();
@@ -392,9 +399,10 @@ function mergeUsage(next: ProviderUsage, previous: ProviderUsage | undefined): P
   return next;
 }
 
-export async function refresh(): Promise<void> {
+// A manual refresh is a request from the user; an automatic one can reuse a Claude result.
+export async function refresh(manual = true): Promise<void> {
   if (loading) {
-    refreshQueued = true;
+    refreshQueued ||= manual;
     return;
   }
   loading = true;
@@ -405,7 +413,11 @@ export async function refresh(): Promise<void> {
   try {
     const relaySnapshot = [...relays];
     const tokens = readRelayTokens();
-    const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang);
+    // The Claude item is the cache: `updatedAt` is its last success, which a failure keeps.
+    const claude = items.find((item) => item.id === "claude");
+    const reuseClaude = !manual && Date.now() - (claude?.updatedAt ?? 0) < REFRESH_MS;
+    const builtins = reuseClaude ? BUILTIN_IDS.filter((id) => id !== "claude") : BUILTIN_IDS;
+    const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang, builtins);
     if (reset !== resetVersion) return;
     const activeIds = new Set<ProviderId>([
       ...BUILTIN_IDS,
@@ -417,7 +429,6 @@ export async function refresh(): Promise<void> {
     );
     await recordHistory(freshNext);
     if (reset !== resetVersion) return;
-    alertWindows(freshNext);
     const freshById = new Map(freshNext.map((item) => [item.id, item]));
     const nextItems: ProviderUsage[] = [];
     for (const id of activeIds) {
@@ -434,13 +445,17 @@ export async function refresh(): Promise<void> {
       }
     }
     items = nextItems;
-    if (items.some((item) => item.status === "ok")) updatedAt = Date.now();
+    // A reused result counts too, so that a new reminder level applies at once.
+    alertWindows(items);
+    // A reused result must not move the time of the last refresh.
+    if (freshNext.some((item) => item.status === "ok")) updatedAt = Date.now();
   } finally {
     if (reset === resetVersion) {
       loading = false;
-      if (refreshQueued) {
-        refreshQueued = false;
-        void refresh();
+      const queued = refreshQueued;
+      if (queued !== undefined) {
+        refreshQueued = undefined;
+        void refresh(queued);
       } else {
         $metrix.invalidate();
       }
@@ -803,8 +818,9 @@ export function resetRelayStateForTest(nextRelays: RelayConfig[] = []): void {
   loading = false;
   refreshVersion = 0;
   resetVersion = 0;
-  refreshQueued = false;
-  lastCredKey = null;
+  refreshQueued = undefined;
+  lastClaudeKey = null;
+  lastCodexAuth = null;
   itemVersions.clear();
   refreshingRelays.clear();
   page = { kind: "home" };

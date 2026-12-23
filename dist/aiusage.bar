@@ -1534,8 +1534,24 @@ async function readClaudeRaw(credPath, lang) {
 	if (fileText) {
 		const isDefault = [DEFAULT_CLAUDE_PATH, DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`)].includes(credPath.trim());
 		const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
-		if (!isDefault || isLive(cred)) return { raw: fileText };
+		if (!isDefault || isLive(cred)) return {
+			raw: fileText,
+			isDefault
+		};
 	}
+	const { raw, message } = await readClaudeKeychain(lang);
+	if (raw) return {
+		raw,
+		accessOnly: true
+	};
+	if (fileText) return {
+		raw: fileText,
+		isDefault: true,
+		message
+	};
+	throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
+}
+async function readClaudeKeychain(lang) {
 	let message;
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
@@ -1551,20 +1567,13 @@ async function readClaudeRaw(credPath, lang) {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
 				if (!item || !item.trim()) continue;
 				const cred = parseClaude(item);
-				if (isLive(cred)) return {
-					raw: item,
-					accessOnly: true
-				};
+				if (isLive(cred)) return { raw: item };
 				const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
 				message ??= errorLabel(renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN, lang);
 			} catch {}
 		}
 	}
-	if (fileText) return {
-		raw: fileText,
-		message
-	};
-	throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
+	return { message };
 }
 function isLive(cred) {
 	return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 6e4);
@@ -1595,9 +1604,9 @@ async function refreshClaude(cred, lang, secrets) {
 		plan: cred.plan
 	};
 }
-async function fetchClaude(options, lang, secrets) {
-	const { raw, accessOnly, message } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
-	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
+async function fetchClaude(options, lang, secrets, replacement) {
+	const { raw, accessOnly, isDefault, message } = replacement ?? await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
+	let cred = !accessOnly && claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
 	if (!cred) throw new Error(message ?? t(lang, "凭据格式无效", "Invalid credentials format"));
 	secrets.push(cred.access);
 	if (cred.refresh) secrets.push(cred.refresh);
@@ -1607,7 +1616,7 @@ async function fetchClaude(options, lang, secrets) {
 	};
 	if (cred.expiresAt && cred.expiresAt < Date.now() + 6e4 && cred.refresh) {
 		cred = await refreshClaude(cred, lang, secrets).catch((error) => {
-			throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+			throw message && /^HTTP (400|401|403)\b/.test(errorText(error)) ? new Error(message) : error;
 		});
 		claudeCache = {
 			source: raw,
@@ -1623,18 +1632,28 @@ async function fetchClaude(options, lang, secrets) {
 	try {
 		data = await load(cred.access);
 	} catch (error) {
-		if (!/HTTP 401/.test(errorText(error))) throw error;
-		if (!cred.refresh) throw new Error(message ?? errorLabel("登录已过期，请运行 claude 重新登录", lang));
+		if (!/^HTTP 401\b/.test(errorText(error))) throw error;
+		let renewed = false;
 		try {
 			cred = await refreshClaude(cred, lang, secrets);
+			renewed = true;
 			claudeCache = {
 				source: raw,
 				value: cred
 			};
 			data = await load(cred.access);
 		} catch (retryError) {
-			if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = void 0;
-			throw retryError;
+			const reason = errorText(retryError);
+			const refused = /^HTTP (400|401|403)\b/.test(reason);
+			if (refused) claudeCache = void 0;
+			if (!isDefault || renewed && !/^HTTP 401\b/.test(reason)) throw retryError;
+			const keychain = await readClaudeKeychain(lang);
+			if (keychain.raw) return fetchClaude(options, lang, secrets, {
+				raw: keychain.raw,
+				accessOnly: true
+			});
+			if (cred.refresh && !refused) throw retryError;
+			throw new Error(keychain.message ?? errorLabel("登录已过期，请运行 claude 重新登录", lang));
 		}
 	}
 	const windows = [];
@@ -1909,8 +1928,8 @@ async function loadProvider(id, options = {}, lang = currentLang()) {
 		return providerError(id, error, lang, secrets);
 	}
 }
-async function loadAll(options = {}, relays = [], relayTokens = {}, lang = currentLang()) {
-	return Promise.all([...BUILTIN_IDS.map((id) => loadProvider(id, options, lang)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang))]);
+async function loadAll(options = {}, relays = [], relayTokens = {}, lang = currentLang(), builtins = BUILTIN_IDS) {
+	return Promise.all([...builtins.map((id) => loadProvider(id, options, lang)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang))]);
 }
 // src/history.ts
 var WEEK = 7 * DAY;
@@ -2112,8 +2131,9 @@ var formDraft = null;
 var formError = "";
 var refreshVersion = 0;
 var resetVersion = 0;
-var refreshQueued = false;
-var lastCredKey = null;
+var refreshQueued;
+var lastClaudeKey = null;
+var lastCodexAuth = null;
 var itemVersions = /* @__PURE__ */ new Map();
 function readClaudeSecret() {
 	try {
@@ -2185,31 +2205,33 @@ function syncInputs(inputs) {
 		claudeCredentials: claudeCredentials || void 0,
 		codexAuth: codexAuth || void 0
 	};
-	const credKey = `${claudeCredentials}|${codexAuth}|${readClaudeSecret()}`;
-	if (lastCredKey !== null && lastCredKey !== credKey) {
-		lastCredKey = credKey;
-		resetBuiltinsForCredentialChange();
-	} else lastCredKey = credKey;
+	const claudeKey = `${claudeCredentials}|${readClaudeSecret()}`;
+	const claudeChanged = lastClaudeKey !== null && lastClaudeKey !== claudeKey;
+	const codexChanged = lastCodexAuth !== null && lastCodexAuth !== codexAuth;
+	lastClaudeKey = claudeKey;
+	lastCodexAuth = codexAuth;
+	if (claudeChanged || codexChanged) resetBuiltinsForCredentialChange(claudeChanged);
 }
-function resetBuiltinsForCredentialChange() {
+function resetBuiltinsForCredentialChange(claudeChanged) {
 	resetVersion++;
 	refreshVersion++;
-	refreshQueued = false;
+	refreshQueued = void 0;
 	loading = false;
 	refreshingRelays.clear();
 	abortInflightRequests();
 	clearBuiltinCaches();
 	for (const id of BUILTIN_IDS) itemVersions.delete(id);
 	const relayItems = items.filter((item) => item.kind === "relay");
-	items = [...BUILTIN_IDS.map(pendingBuiltin), ...relayItems];
-	if (!relayItems.some((item) => item.status === "ok")) updatedAt = 0;
+	const claude = claudeChanged ? void 0 : items.find((item) => item.id === "claude");
+	items = [...BUILTIN_IDS.map((id) => id === "claude" && claude || pendingBuiltin(id)), ...relayItems];
+	if (!items.some((item) => item.status === "ok")) updatedAt = 0;
 	notchActivity = void 0;
 	notchAlerted = {};
 }
 function cancelInflight() {
 	resetVersion++;
 	refreshVersion++;
-	refreshQueued = false;
+	refreshQueued = void 0;
 	loading = false;
 	refreshingRelays.clear();
 	abortInflightRequests();
@@ -2322,9 +2344,9 @@ function mergeUsage(next, previous) {
 	};
 	return next;
 }
-async function refresh() {
+async function refresh(manual = true) {
 	if (loading) {
-		refreshQueued = true;
+		refreshQueued ||= manual;
 		return;
 	}
 	loading = true;
@@ -2335,13 +2357,14 @@ async function refresh() {
 	try {
 		const relaySnapshot = [...relays];
 		const tokens = readRelayTokens();
-		const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang);
+		const claude = items.find((item) => item.id === "claude");
+		const builtins = !manual && Date.now() - (claude?.updatedAt ?? 0) < 3e5 ? BUILTIN_IDS.filter((id) => id !== "claude") : BUILTIN_IDS;
+		const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang, builtins);
 		if (reset !== resetVersion) return;
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
 		const freshNext = next.filter((item) => activeIds.has(item.id) && version >= (itemVersions.get(item.id) ?? 0));
 		await recordHistory(freshNext);
 		if (reset !== resetVersion) return;
-		alertWindows(freshNext);
 		const freshById = new Map(freshNext.map((item) => [item.id, item]));
 		const nextItems = [];
 		for (const id of activeIds) {
@@ -2357,13 +2380,15 @@ async function refresh() {
 			}
 		}
 		items = nextItems;
-		if (items.some((item) => item.status === "ok")) updatedAt = Date.now();
+		alertWindows(items);
+		if (freshNext.some((item) => item.status === "ok")) updatedAt = Date.now();
 	} finally {
 		if (reset === resetVersion) {
 			loading = false;
-			if (refreshQueued) {
-				refreshQueued = false;
-				refresh();
+			const queued = refreshQueued;
+			if (queued !== void 0) {
+				refreshQueued = void 0;
+				refresh(queued);
 			} else $metrix.invalidate();
 		}
 	}
@@ -4237,14 +4262,13 @@ function widgetView(lang) {
 	return widgets((family) => widget(lang, family));
 }
 // src/index.ts
-var STALE_MS = 3e5;
 var lastEnv;
 var lastFetch = 0;
 async function scheduled(env) {
 	lastEnv = env;
 	syncInputs(env.inputs);
 	await probeCapabilities();
-	await refresh();
+	await refresh(env.reason === "manual");
 	lastFetch = Date.now();
 }
 function render(env) {
@@ -4275,7 +4299,7 @@ async function event(name, payload) {
 	if (name === "system" && payload?.type === "notification.click") handleNotificationClick(payload.tag);
 	if (name === "lifecycle" && payload?.type === "expand") {
 		await initLanguage();
-		if (lastEnv && Date.now() - lastFetch > STALE_MS) refresh();
+		if (lastEnv && Date.now() - lastFetch > 3e5) refresh(false);
 	}
 }
 var src_default = {
