@@ -41,6 +41,7 @@ import {
   type VNode,
 } from "./shared/kit.ts";
 import { errorLabel } from "./shared/lang.ts";
+import { REFRESH_MS } from "./shared/manifest.ts";
 import {
   wIcon,
   wColor,
@@ -422,7 +423,7 @@ function connected(): ProviderUsage[] {
 }
 
 function stale(item: ProviderUsage): boolean {
-  return item.status !== "ok" || freshness(item.updatedAt ?? 0, 300_000, "en").stale;
+  return item.status !== "ok" || freshness(item.updatedAt ?? 0, REFRESH_MS, "en").stale;
 }
 
 function urlOf(item: ProviderUsage): string | undefined {
@@ -2112,7 +2113,7 @@ export function trayView(lang: Lang) {
   const failed = items.filter(
     (item) =>
       isActionableError(item, anyConnected) ||
-      (hasMetrics(item) && freshness(item.updatedAt ?? 0, 300_000, lang).stale),
+      (hasMetrics(item) && freshness(item.updatedAt ?? 0, REFRESH_MS, lang).stale),
   );
 
   const distinctProviders = new Set(fresh.filter(hasMetrics).map((i) => i.id)).size;

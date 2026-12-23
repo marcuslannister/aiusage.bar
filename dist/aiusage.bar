@@ -561,6 +561,8 @@ function freshness(updatedAt, interval, lang) {
 		time: updatedAt ? clock(updatedAt) : "—"
 	};
 }
+// src/shared/manifest.ts
+var REFRESH_MS = 3e5;
 // src/types.ts
 var HOUR = 36e5;
 var DAY = 24 * HOUR;
@@ -2132,6 +2134,9 @@ var formError = "";
 var refreshVersion = 0;
 var resetVersion = 0;
 var refreshQueued;
+var runningManual = false;
+var claudeCachedAt = 0;
+var CLAUDE_REUSE_MS = REFRESH_MS - 500;
 var lastClaudeKey = null;
 var lastCodexAuth = null;
 var itemVersions = /* @__PURE__ */ new Map();
@@ -2215,7 +2220,8 @@ function syncInputs(inputs) {
 function resetBuiltinsForCredentialChange(claudeChanged) {
 	resetVersion++;
 	refreshVersion++;
-	refreshQueued = void 0;
+	if (loading) refreshQueued ||= runningManual;
+	if (claudeChanged) claudeCachedAt = 0;
 	loading = false;
 	refreshingRelays.clear();
 	abortInflightRequests();
@@ -2232,6 +2238,7 @@ function cancelInflight() {
 	resetVersion++;
 	refreshVersion++;
 	refreshQueued = void 0;
+	claudeCachedAt = 0;
 	loading = false;
 	refreshingRelays.clear();
 	abortInflightRequests();
@@ -2263,6 +2270,7 @@ function alertWindows(next) {
 	for (const item of next) {
 		if (item.status !== "ok") continue;
 		for (const window of item.windows) {
+			if (window.resetsAt && window.resetsAt <= Date.now()) continue;
 			const key = windowKey(item.id, window);
 			remind(item, window, key);
 			maybeActivateNotch(item, window, key);
@@ -2349,6 +2357,9 @@ async function refresh(manual = true) {
 		refreshQueued ||= manual;
 		return;
 	}
+	manual ||= refreshQueued === true;
+	refreshQueued = void 0;
+	runningManual = manual;
 	loading = true;
 	const version = ++refreshVersion;
 	const reset = resetVersion;
@@ -2357,8 +2368,9 @@ async function refresh(manual = true) {
 	try {
 		const relaySnapshot = [...relays];
 		const tokens = readRelayTokens();
+		const started = Date.now();
 		const claude = items.find((item) => item.id === "claude");
-		const builtins = !manual && Date.now() - (claude?.updatedAt ?? 0) < 3e5 ? BUILTIN_IDS.filter((id) => id !== "claude") : BUILTIN_IDS;
+		const builtins = !manual && claude?.status === "ok" && started - claudeCachedAt < CLAUDE_REUSE_MS ? BUILTIN_IDS.filter((id) => id !== "claude") : BUILTIN_IDS;
 		const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang, builtins);
 		if (reset !== resetVersion) return;
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
@@ -2380,16 +2392,14 @@ async function refresh(manual = true) {
 			}
 		}
 		items = nextItems;
+		if (freshById.get("claude")?.status === "ok") claudeCachedAt = started;
 		alertWindows(items);
 		if (freshNext.some((item) => item.status === "ok")) updatedAt = Date.now();
 	} finally {
 		if (reset === resetVersion) {
 			loading = false;
-			const queued = refreshQueued;
-			if (queued !== void 0) {
-				refreshQueued = void 0;
-				refresh(queued);
-			} else $metrix.invalidate();
+			if (refreshQueued !== void 0) refresh(refreshQueued);
+			else $metrix.invalidate();
 		}
 	}
 }
