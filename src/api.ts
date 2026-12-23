@@ -378,7 +378,8 @@ async function fetchClaude(
 ): Promise<ProviderUsage> {
   const { raw, accessOnly, isDefault, message } =
     replacement ?? (await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang));
-  let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
+  // Claude Code's record can have the same text as the file, so it must not use the file's renewal.
+  let cred = !accessOnly && claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
   if (!cred) throw new Error(message ?? t(lang, "凭据格式无效", "Invalid credentials format"));
   secrets.push(cred.access);
   if (cred.refresh) secrets.push(cred.refresh);
@@ -386,7 +387,7 @@ async function fetchClaude(
   if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
     // A refused renewal of an old file matters less than the state of Claude Code's record.
     cred = await refreshClaude(cred, lang, secrets).catch((error: unknown) => {
-      throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+      throw message && /^HTTP (400|401|403)\b/.test(errorText(error)) ? new Error(message) : error;
     });
     claudeCache = { source: raw, value: cred };
   }
@@ -414,7 +415,8 @@ async function fetchClaude(
   try {
     data = await load(cred.access);
   } catch (error) {
-    if (!/HTTP 401/.test(errorText(error))) throw error;
+    // Match the leading status only: the rest of the message is response body text.
+    if (!/^HTTP 401\b/.test(errorText(error))) throw error;
     let renewed = false;
     try {
       cred = await refreshClaude(cred, lang, secrets);
@@ -425,11 +427,11 @@ async function fetchClaude(
       // The server refuses the renewal or the renewed token: forget it, so that the next poll
       // reads the file and the Keychain again. An outage keeps it.
       const reason = errorText(retryError);
-      const refused = /HTTP (400|401|403)/.test(reason);
+      const refused = /^HTTP (400|401|403)\b/.test(reason);
       if (refused) claudeCache = undefined;
       // Only the default file gives way to the Keychain.
       // After a good renewal, only another 401 says that the token is dead.
-      if (!isDefault || (renewed && !/HTTP 401/.test(reason))) throw retryError;
+      if (!isDefault || (renewed && !/^HTTP 401\b/.test(reason))) throw retryError;
       // shortcut: each poll tries the rejected file again until it changes or expires;
       // remember the rejected text if these two extra requests cost too much.
       const keychain = await readClaudeKeychain(lang);
