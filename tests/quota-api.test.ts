@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
 import { loadProvider } from "../src/api.ts";
-import { host, requestURL } from "./helpers.ts";
+import { host, requestURL, type FetchInput } from "./helpers.ts";
 
 host();
 
@@ -192,7 +192,13 @@ const SIGN_IN_AGAIN = "登录已过期，请运行 claude 重新登录";
 
 // Fake Claude sign-in. Each test uses its own file token, because the renewal cache outlives a test.
 function claudeHost(file: string, keychain: (account: string) => string) {
-  const log = { keychainReads: 0, requests: [] as string[], rejected: "", renewalStatus: 200 };
+  const log = {
+    keychainReads: 0,
+    requests: [] as string[],
+    rejected: "",
+    renewalStatus: 200,
+    renewalBody: "",
+  };
   Object.assign($metrix, {
     userName: "alice",
     secret: () => "",
@@ -207,7 +213,8 @@ function claudeHost(file: string, keychain: (account: string) => string) {
     if (requestURL(url).endsWith("/oauth/token")) {
       const refresh = (init!.body as URLSearchParams).get("refresh_token");
       log.requests.push(`renew ${refresh}`);
-      if (log.renewalStatus !== 200) return new Response(null, { status: log.renewalStatus });
+      if (log.renewalStatus !== 200)
+        return new Response(log.renewalBody, { status: log.renewalStatus });
       return Response.json({ access_token: `${refresh}-renewed`, expires_in: 3600 });
     }
     const bearer = new Headers(init?.headers).get("Authorization") ?? "";
@@ -283,6 +290,15 @@ test("keeps the real error when the old file renewal hits an outage", async () =
   log.renewalStatus = 500;
   const usage = await loadProvider("claude");
   assert.equal(usage.error, "HTTP 500");
+});
+
+test("ignores auth status text in the body of a failed renewal", async () => {
+  const log = claudeHost(oauth("stale-body", 1), () => expired("kc-refresh"));
+  log.renewalStatus = 500;
+  log.renewalBody = "upstream HTTP 400 invalid_grant";
+  const usage = await loadProvider("claude", {}, "en");
+  assert.equal(usage.error, "HTTP 500: upstream HTTP 400 invalid_grant");
+  assert.deepEqual(log.requests, ["renew stale-body-refresh"]);
 });
 
 test("keeps a user-selected Claude credentials file ahead of the Keychain", async () => {
@@ -513,4 +529,49 @@ test("localizes built-in provider errors in English with no Chinese text and red
   const empty = await loadProvider("claude", {}, "en");
   assert.equal(empty.status, "error");
   assert.doesNotMatch(empty.error ?? "", CJK);
+});
+
+test("uses the real HTTP status instead of matching status text in error bodies", async () => {
+  const requests: string[] = [];
+  const respond = (body: string | null, status: number) =>
+    vi.stubGlobal("fetch", async (url: FetchInput) => {
+      requests.push(requestURL(url));
+      return new Response(body, { status });
+    });
+  Object.assign($metrix, {
+    platform: "darwin",
+    userName: "alice",
+    secret: () => "",
+    caniuse: async () => true,
+    readFile: async () => oauth("body-status-claude", Date.now() + 3_600_000),
+    readCredential: async () => {
+      throw new Error("not found");
+    },
+  });
+  respond("upstream HTTP 401 gateway error", 500);
+  const claude = await loadProvider("claude", {}, "en");
+  assert.equal(claude.status, "error");
+  assert.match(claude.error ?? "", /^HTTP 500/);
+  assert.deepEqual(requests, ["https://api.anthropic.com/api/oauth/usage"]);
+
+  requests.length = 0;
+  Object.assign($metrix, {
+    readFile: async () =>
+      JSON.stringify({
+        tokens: { access_token: "body-status-codex", refresh_token: "body-status-refresh" },
+      }),
+  });
+  respond("upstream HTTP 401 and HTTP 403 not found", 500);
+  const codex = await loadProvider("codex", {}, "en");
+  assert.equal(codex.status, "error");
+  assert.match(codex.error ?? "", /^HTTP 500/);
+  assert.doesNotMatch(codex.error ?? "", /session expired/i);
+  assert.deepEqual(requests, ["https://chatgpt.com/backend-api/wham/usage"]);
+
+  requests.length = 0;
+  respond(null, 403);
+  const refused = await loadProvider("codex", {}, "en");
+  assert.equal(refused.status, "error");
+  assert.match(refused.error ?? "", /session expired/i);
+  assert.deepEqual(requests, ["https://chatgpt.com/backend-api/wham/usage"]);
 });

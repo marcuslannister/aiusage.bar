@@ -173,6 +173,25 @@ async function readJSONFile(path: string, lang: Lang): Promise<Record<string, un
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+class HttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+  }
+}
+
+function httpStatus(error: unknown): number | undefined {
+  return error instanceof HttpError ? error.status : undefined;
+}
+
+function isAuthRejection(error: unknown): boolean {
+  const status = httpStatus(error);
+  return status === 400 || status === 401 || status === 403;
+}
+
 async function requestJSON(
   url: string,
   init: RequestInit | undefined,
@@ -187,7 +206,8 @@ async function requestJSON(
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     const snippet = body ? sanitizeErrorText(body, secrets).slice(0, 120) : "";
-    throw new Error(
+    throw new HttpError(
+      response.status,
       `HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`,
     );
   }
@@ -201,7 +221,9 @@ function providerError(
   secrets: readonly string[] = [],
 ): ProviderUsage {
   const message = sanitizeErrorText(errorText(error), secrets);
+  // An HTTP error body can say "not found", so only a local error can mean missing credentials.
   const missing =
+    httpStatus(error) === undefined &&
     /ENOENT|空文件|empty file|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|not signed in|未配置凭据|credentials not configured/i.test(
       message,
     );
@@ -405,7 +427,7 @@ async function fetchClaude(
   if (cred.expiresAt && cred.expiresAt < Date.now() + 60_000 && cred.refresh) {
     // A refused renewal of an old file matters less than the state of Claude Code's record.
     cred = await refreshClaude(cred, lang, secrets).catch((error: unknown) => {
-      throw message && /HTTP (400|401|403)/.test(errorText(error)) ? new Error(message) : error;
+      throw message && isAuthRejection(error) ? new Error(message) : error;
     });
     claudeCache = { source: raw, value: cred };
   }
@@ -433,7 +455,7 @@ async function fetchClaude(
   try {
     data = await load(cred.access);
   } catch (error) {
-    if (!/HTTP 401/.test(errorText(error))) throw error;
+    if (httpStatus(error) !== 401) throw error;
     if (!cred.refresh) throw new Error(message ?? errorLabel(SIGN_IN_AGAIN, lang));
     try {
       cred = await refreshClaude(cred, lang, secrets);
@@ -442,7 +464,7 @@ async function fetchClaude(
     } catch (retryError) {
       // The server refuses the renewal or the renewed token: forget it, so that the next poll
       // reads the file and the Keychain again. An outage keeps it.
-      if (/HTTP (400|401|403)/.test(errorText(retryError))) claudeCache = undefined;
+      if (isAuthRejection(retryError)) claudeCache = undefined;
       throw retryError;
     }
   }
@@ -612,9 +634,9 @@ async function fetchCodex(
   try {
     data = await load(cred.access);
   } catch (error) {
-    const message = errorText(error);
-    if (!/HTTP 401/.test(message)) {
-      if (/HTTP 403/.test(message)) {
+    const status = httpStatus(error);
+    if (status !== 401) {
+      if (status === 403) {
         throw new Error(
           t(lang, "Codex 登录已过期，运行 codex login", "Codex session expired. Run codex login."),
         );
