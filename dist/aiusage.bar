@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.4.7" id="aiusage" title="AI Usage" version="0.4.1" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22currentColor%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22currentColor%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="solid" open-mode="flyout" window-style="standard" widget="true" notch="true" pause-on-battery="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
+<bar protocol-version="0" min-app-version="0.6.0" id="aiusage" title="AI Usage" version="0.4.2" description="Track Claude, Codex, Gemini, Grok, and custom AI relays (sub2api, new-api/one-api, OpenRouter) in one view." icon="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22currentColor%22%3E%3Cpath%20d%3D%22M4.2%2015a8%208%200%201%201%2015.6%200%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Cpath%20d%3D%22M12%2012l3.6-2.8%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%20%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%221.4%22%20fill%3D%22currentColor%22%2F%3E%3C%2Fsvg%3E" category="ai" refresh="5m" material="solid" open-mode="flyout" window-style="standard" widget="true" notch="true" pause-on-battery="true" homepage="https://github.com/miantiao-me/aiusage.bar" license="Apache-2.0">
   <locale lang="zh-Hans" title="AI 用量" description="一屏查看 Claude、Codex、Gemini、Grok 及自定义 AI 中转站（sub2api、new-api/one-api、OpenRouter）的额度与余额。" />
   <permissions>
     <network origin="https://api.anthropic.com" />
@@ -565,6 +565,8 @@ function freshness(updatedAt, interval, lang) {
 		time: updatedAt ? clock(updatedAt) : "—"
 	};
 }
+// src/shared/manifest.ts
+var REFRESH_MS = 3e5;
 // src/types.ts
 var HOUR = 36e5;
 var DAY = 24 * HOUR;
@@ -1553,8 +1555,24 @@ async function readClaudeRaw(credPath, lang) {
 	if (fileText) {
 		const isDefault = [DEFAULT_CLAUDE_PATH, DEFAULT_CLAUDE_PATH.replace("~", `/Users/${$metrix.userName}`)].includes(credPath.trim());
 		const cred = claudeCache?.source === fileText ? claudeCache.value : parseClaude(fileText);
-		if (!isDefault || isLive(cred)) return { raw: fileText };
+		if (!isDefault || isLive(cred)) return {
+			raw: fileText,
+			isDefault
+		};
 	}
+	const { raw, message } = await readClaudeKeychain(lang);
+	if (raw) return {
+		raw,
+		accessOnly: true
+	};
+	if (fileText) return {
+		raw: fileText,
+		isDefault: true,
+		message
+	};
+	throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
+}
+async function readClaudeKeychain(lang) {
 	let message;
 	if ((!$metrix.platform || $metrix.platform === "darwin") && typeof $metrix.readCredential === "function") {
 		let allowed = true;
@@ -1570,20 +1588,13 @@ async function readClaudeRaw(credPath, lang) {
 				const item = await $metrix.readCredential("Claude Code-credentials", account);
 				if (!item || !item.trim()) continue;
 				const cred = parseClaude(item);
-				if (isLive(cred)) return {
-					raw: item,
-					accessOnly: true
-				};
+				if (isLive(cred)) return { raw: item };
 				const renewable = cred?.refresh && (cred.refreshExpiresAt ?? Infinity) > Date.now();
 				message ??= errorLabel(renewable ? TOKEN_EXPIRED : SIGN_IN_AGAIN, lang);
 			} catch {}
 		}
 	}
-	if (fileText) return {
-		raw: fileText,
-		message
-	};
-	throw new Error(message ?? t(lang, "未配置凭据", "Credentials not configured"));
+	return { message };
 }
 function isLive(cred) {
 	return !!cred && (!cred.expiresAt || cred.expiresAt >= Date.now() + 6e4);
@@ -1640,10 +1651,10 @@ async function readClaudeStatusLine(lang) {
 		windows
 	};
 }
-async function fetchClaude(options, lang, secrets) {
+async function fetchClaude(options, lang, secrets, replacement) {
 	if (options.claudeStatusLine) return readClaudeStatusLine(lang);
-	const { raw, accessOnly, message } = await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
-	let cred = claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
+	const { raw, accessOnly, isDefault, message } = replacement ?? await readClaudeRaw(options.claudeCredentials || DEFAULT_CLAUDE_PATH, lang);
+	let cred = !accessOnly && claudeCache?.source === raw ? claudeCache.value : parseClaude(raw);
 	if (!cred) throw new Error(message ?? t(lang, "凭据格式无效", "Invalid credentials format"));
 	secrets.push(cred.access);
 	if (cred.refresh) secrets.push(cred.refresh);
@@ -1670,17 +1681,26 @@ async function fetchClaude(options, lang, secrets) {
 		data = await load(cred.access);
 	} catch (error) {
 		if (httpStatus(error) !== 401) throw error;
-		if (!cred.refresh) throw new Error(message ?? errorLabel("登录已过期，请运行 claude 重新登录", lang));
+		let renewed = false;
 		try {
 			cred = await refreshClaude(cred, lang, secrets);
+			renewed = true;
 			claudeCache = {
 				source: raw,
 				value: cred
 			};
 			data = await load(cred.access);
 		} catch (retryError) {
-			if (isAuthRejection(retryError)) claudeCache = void 0;
-			throw retryError;
+			const refused = isAuthRejection(retryError);
+			if (refused) claudeCache = void 0;
+			if (!isDefault || renewed && httpStatus(retryError) !== 401) throw retryError;
+			const keychain = await readClaudeKeychain(lang);
+			if (keychain.raw) return fetchClaude(options, lang, secrets, {
+				raw: keychain.raw,
+				accessOnly: true
+			});
+			if (cred.refresh && !refused) throw retryError;
+			throw new Error(keychain.message ?? errorLabel("登录已过期，请运行 claude 重新登录", lang));
 		}
 	}
 	const windows = [];
@@ -1955,8 +1975,8 @@ async function loadProvider(id, options = {}, lang = currentLang()) {
 		return providerError(id, error, lang, secrets);
 	}
 }
-async function loadAll(options = {}, relays = [], relayTokens = {}, lang = currentLang()) {
-	return Promise.all([...BUILTIN_IDS.map((id) => loadProvider(id, options, lang)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang))]);
+async function loadAll(options = {}, relays = [], relayTokens = {}, lang = currentLang(), builtins = BUILTIN_IDS) {
+	return Promise.all([...builtins.map((id) => loadProvider(id, options, lang)), ...relays.map((relay) => loadRelay(relay, relayTokens[relay.id] ?? "", lang))]);
 }
 // src/history.ts
 var WEEK = 7 * DAY;
@@ -2158,8 +2178,12 @@ var formDraft = null;
 var formError = "";
 var refreshVersion = 0;
 var resetVersion = 0;
-var refreshQueued = false;
-var lastCredKey = null;
+var refreshQueued;
+var runningManual = false;
+var claudeCachedAt = 0;
+var CLAUDE_REUSE_MS = REFRESH_MS - 500;
+var lastClaudeKey = null;
+var lastCodexAuth = null;
 var itemVersions = /* @__PURE__ */ new Map();
 function readClaudeSecret() {
 	try {
@@ -2232,31 +2256,35 @@ function syncInputs(inputs) {
 		claudeStatusLine: inputs.claudeStatusLine === true,
 		codexAuth: codexAuth || void 0
 	};
-	const credKey = `${claudeCredentials}|${codexAuth}|${builtinOptions.claudeStatusLine ? "status-line|" : `|${readClaudeSecret()}`}`;
-	if (lastCredKey !== null && lastCredKey !== credKey) {
-		lastCredKey = credKey;
-		resetBuiltinsForCredentialChange();
-	} else lastCredKey = credKey;
+	const claudeKey = builtinOptions.claudeStatusLine ? "status-line|" : `${claudeCredentials}|${readClaudeSecret()}`;
+	const claudeChanged = lastClaudeKey !== null && lastClaudeKey !== claudeKey;
+	const codexChanged = lastCodexAuth !== null && lastCodexAuth !== codexAuth;
+	lastClaudeKey = claudeKey;
+	lastCodexAuth = codexAuth;
+	if (claudeChanged || codexChanged) resetBuiltinsForCredentialChange(claudeChanged);
 }
-function resetBuiltinsForCredentialChange() {
+function resetBuiltinsForCredentialChange(claudeChanged) {
 	resetVersion++;
 	refreshVersion++;
-	refreshQueued = false;
+	if (loading) refreshQueued ||= runningManual;
+	if (claudeChanged) claudeCachedAt = 0;
 	loading = false;
 	refreshingRelays.clear();
 	abortInflightRequests();
 	clearBuiltinCaches();
 	for (const id of BUILTIN_IDS) itemVersions.delete(id);
 	const relayItems = items.filter((item) => item.kind === "relay");
-	items = [...BUILTIN_IDS.map(pendingBuiltin), ...relayItems];
-	if (!relayItems.some((item) => item.status === "ok")) updatedAt = 0;
+	const claude = claudeChanged ? void 0 : items.find((item) => item.id === "claude");
+	items = [...BUILTIN_IDS.map((id) => id === "claude" && claude || pendingBuiltin(id)), ...relayItems];
+	if (!items.some((item) => item.status === "ok")) updatedAt = 0;
 	notchActivity = void 0;
 	notchAlerted = {};
 }
 function cancelInflight() {
 	resetVersion++;
 	refreshVersion++;
-	refreshQueued = false;
+	refreshQueued = void 0;
+	claudeCachedAt = 0;
 	loading = false;
 	refreshingRelays.clear();
 	abortInflightRequests();
@@ -2288,6 +2316,7 @@ function alertWindows(next) {
 	for (const item of next) {
 		if (item.status !== "ok") continue;
 		for (const window of item.windows) {
+			if (window.resetsAt && window.resetsAt <= Date.now()) continue;
 			const key = windowKey(item.id, window);
 			remind(item, window, key);
 			maybeActivateNotch(item, window, key);
@@ -2370,11 +2399,14 @@ function mergeUsage(next, previous) {
 	};
 	return next;
 }
-async function refresh() {
+async function refresh(manual = true) {
 	if (loading) {
-		refreshQueued = true;
+		refreshQueued ||= manual;
 		return;
 	}
+	manual ||= refreshQueued === true;
+	refreshQueued = void 0;
+	runningManual = manual;
 	loading = true;
 	const version = ++refreshVersion;
 	const reset = resetVersion;
@@ -2383,13 +2415,15 @@ async function refresh() {
 	try {
 		const relaySnapshot = [...relays];
 		const tokens = readRelayTokens();
-		const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang);
+		const started = Date.now();
+		const claude = items.find((item) => item.id === "claude");
+		const builtins = !manual && !builtinOptions.claudeStatusLine && claude?.status === "ok" && started - claudeCachedAt < CLAUDE_REUSE_MS ? BUILTIN_IDS.filter((id) => id !== "claude") : BUILTIN_IDS;
+		const next = await loadAll(builtinOptions, relaySnapshot, tokens, lang, builtins);
 		if (reset !== resetVersion) return;
 		const activeIds = /* @__PURE__ */ new Set([...BUILTIN_IDS, ...relays.map((r) => relayProviderId(r.id))]);
 		const freshNext = next.filter((item) => activeIds.has(item.id) && version >= (itemVersions.get(item.id) ?? 0));
 		await recordHistory(freshNext.filter((item) => !item.reportedAt || item.reportedAt !== items.find((prev) => prev.id === item.id)?.reportedAt));
 		if (reset !== resetVersion) return;
-		alertWindows(freshNext);
 		const freshById = new Map(freshNext.map((item) => [item.id, item]));
 		const nextItems = [];
 		for (const id of activeIds) {
@@ -2405,14 +2439,14 @@ async function refresh() {
 			}
 		}
 		items = nextItems;
-		if (items.some((item) => item.status === "ok")) updatedAt = Date.now();
+		if (freshById.get("claude")?.status === "ok") claudeCachedAt = started;
+		alertWindows(items);
+		if (freshNext.some((item) => item.status === "ok")) updatedAt = Date.now();
 	} finally {
 		if (reset === resetVersion) {
 			loading = false;
-			if (refreshQueued) {
-				refreshQueued = false;
-				refresh();
-			} else $metrix.invalidate();
+			if (refreshQueued !== void 0) refresh(refreshQueued);
+			else $metrix.invalidate();
 		}
 	}
 }
@@ -4288,14 +4322,13 @@ function widgetView(lang) {
 	return widgets((family) => widget(lang, family));
 }
 // src/index.ts
-var STALE_MS = 3e5;
 var lastEnv;
 var lastFetch = 0;
 async function scheduled(env) {
 	lastEnv = env;
 	syncInputs(env.inputs);
 	await probeCapabilities();
-	await refresh();
+	await refresh(env.reason === "manual");
 	lastFetch = Date.now();
 }
 function render(env) {
@@ -4326,7 +4359,7 @@ async function event(name, payload) {
 	if (name === "system" && payload?.type === "notification.click") handleNotificationClick(payload.tag);
 	if (name === "lifecycle" && payload?.type === "expand") {
 		await initLanguage();
-		if (lastEnv && Date.now() - lastFetch > STALE_MS) refresh();
+		if (lastEnv && Date.now() - lastFetch > 3e5) refresh(false);
 	}
 }
 var src_default = {

@@ -6,6 +6,7 @@ import {
   type Env,
 } from "./shared/kit.ts";
 import { initLanguage } from "./shared/lang.ts";
+import { REFRESH_MS } from "./shared/manifest.ts";
 import {
   cancelInflight,
   handleNotificationClick,
@@ -15,7 +16,6 @@ import {
 } from "./state.ts";
 import { notchView, renderPanel, trayView, widgetView } from "./views.ts";
 
-const STALE_MS = 5 * 60_000;
 let lastEnv: Env | undefined;
 let lastFetch = 0;
 
@@ -23,7 +23,8 @@ export async function scheduled(env: Env): Promise<void> {
   lastEnv = env;
   syncInputs(env.inputs);
   await probeCapabilities();
-  await refresh();
+  // The host's Refresh menu item arrives here as "manual".
+  await refresh(env.reason === "manual");
   lastFetch = Date.now();
 }
 
@@ -61,8 +62,8 @@ export async function event(
   }
   if (name === "lifecycle" && payload?.type === "expand") {
     await initLanguage();
-    if (lastEnv && Date.now() - lastFetch > STALE_MS) {
-      void refresh();
+    if (lastEnv && Date.now() - lastFetch > REFRESH_MS) {
+      void refresh(false);
     }
   }
 }

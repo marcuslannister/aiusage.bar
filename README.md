@@ -17,7 +17,7 @@ Keep track of subscription quotas for **Claude Code, Codex, Gemini, and Grok** a
 
 ## Install & Setup
 
-1. Requires **Metrix.Bar 0.4.7+**. Download [aiusage.bar](dist/aiusage.bar?raw=1) and import it into [Metrix.Bar](https://metrix.bar/).
+1. Requires **Metrix.Bar 0.6.0+**. Download [aiusage.bar](dist/aiusage.bar?raw=1) and import it into [Metrix.Bar](https://metrix.bar/).
 2. Sign in with the AI tools you already use — connected accounts are detected automatically:
    - **Claude Code**: Automatically reads your existing Claude Code login (macOS Keychain or `~/.claude/.credentials.json`). You can also paste an access token or credentials JSON in dashboard settings; tokens with a refresh token renew automatically. The dashboard never renews Claude Code's own Keychain token; use Claude Code once to renew it.
      - To avoid Claude Keychain prompts, turn on **Use only Claude Code status line data**. This requires a status line script that saves `rate_limits.five_hour` and `rate_limits.seven_day` as top-level `five_hour` and `seven_day` fields in `~/.cache/claude-code/rate-limits.json`, with `updated_at` in Unix seconds. The panel shows the file’s update time. Usage changes only when the script writes new figures. Expired windows disappear. AI Usage never falls back to Claude credentials or the Claude API in this mode.
