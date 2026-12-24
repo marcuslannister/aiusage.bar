@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Why the Password Popup Comes Back Every 8 Hours</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #faf6ee;
+        color: #182c34;
+        font:
+          18px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        display: grid;
+        place-items: center;
+        padding: 24px 16px;
+      }
+      main {
+        width: 100%;
+        max-width: 860px;
+      }
+      header {
+        margin-bottom: 18px;
+      }
+      .kicker {
+        display: inline-block;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #0f766e;
+        background: #d8f3dc;
+        padding: 4px 10px;
+        border-radius: 999px;
+      }
+      h1 {
+        margin: 10px 0 4px;
+        font-size: clamp(28px, 4.5vw, 44px);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+      .sub {
+        margin: 0;
+        color: #4b5e66;
+        font-size: 17px;
+      }
+      .card {
+        background: #ffffff;
+        border: 3px solid #182c34;
+        border-radius: 24px;
+        overflow: hidden;
+        box-shadow: 6px 6px 0 #182c34;
+      }
+      .stage {
+        background: #fffdf8;
+        padding: 18px 18px 8px;
+        border-bottom: 3px solid #182c34;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .caption {
+        padding: 20px 24px;
+        background: #e6f6ec;
+        min-height: 112px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .caption.warn {
+        background: #fde8d7;
+      }
+      .caption.calm {
+        background: #e2f1ff;
+      }
+      .caption strong {
+        font-size: 22px;
+        line-height: 1.25;
+        margin-bottom: 4px;
+      }
+      .caption p {
+        margin: 0;
+        font-size: 17px;
+        color: #29414b;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 10px;
+        margin-top: 16px;
+      }
+      button {
+        appearance: none;
+        border: 2.5px solid #182c34;
+        border-radius: 14px;
+        background: #ffffff;
+        color: #182c34;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        padding: 11px 8px;
+        cursor: pointer;
+        transition:
+          transform 0.08s ease,
+          background 0.12s ease;
+      }
+      button:hover {
+        transform: translateY(-1px);
+        background: #f3ede0;
+      }
+      button[aria-pressed="true"] {
+        background: #182c34;
+        color: #ffffff;
+      }
+      .timeline {
+        margin-top: 18px;
+        background: #ffffff;
+        border: 2.5px solid #182c34;
+        border-radius: 16px;
+        padding: 14px 18px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 15px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 700;
+      }
+      .dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .dot.orange {
+        background: #ea580c;
+      }
+      .dot.green {
+        background: #16a34a;
+      }
+      .dot.blue {
+        background: #2563eb;
+      }
+      @media (max-width: 640px) {
+        nav {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="kicker">ELI5 · 5 Pictures</span>
+        <h1>Why “Always Allow” Asks Again Every 8 Hours</h1>
+        <p class="sub">
+          Nothing is broken in PR #1. Click each step to see what macOS and Claude Code are doing.
+        </p>
+      </header>
+
+      <section class="card" aria-live="polite">
+        <div class="stage" id="stage"></div>
+        <div class="caption" id="caption">
+          <strong id="title"></strong>
+          <p id="desc"></p>
+        </div>
+      </section>
+
+      <nav aria-label="Story steps" id="nav"></nav>
+
+      <footer class="timeline">
+        <span class="pill"><span class="dot orange"></span> 16:47 New locker -> 16:52 Popup</span>
+        <span class="pill"><span class="dot green"></span> 8.5 hours -> Zero popups</span>
+        <span class="pill"><span class="dot orange"></span> 01:20 New locker -> 01:25 Popup</span>
+        <span class="pill"><span class="dot blue"></span> Arrow keys work too</span>
+      </footer>
+    </main>
+
+    <script>
+      const steps = [
+        {
+          label: "1. The Sticker",
+          tone: "ok",
+          title: "“Always Allow” puts a green sticker on ONE locker.",
+          desc: "Claude Code keeps its VIP pass in a locked box. When you click Always Allow, macOS sticks a green pass for Metrix.Bar right on that box.",
+          svg: `
+            <svg viewBox="0 0 800 320" role="img" aria-label="Metrix.Bar gets a green Always Allow sticker on the Keychain locker">
+              <!-- Metrix.Bar character -->
+              <rect x="48" y="105" width="150" height="120" rx="22" fill="#dbeafe" stroke="#182c34" stroke-width="4"/>
+              <circle cx="98" cy="155" r="8" fill="#182c34"/><circle cx="148" cy="155" r="8" fill="#182c34"/>
+              <path d="M102 184 Q123 200 144 184" fill="none" stroke="#182c34" stroke-width="4" stroke-linecap="round"/>
+              <text x="123" y="255" text-anchor="middle" font-size="22" font-weight="800" fill="#182c34">Metrix.Bar</text>
+
+              <!-- Arrow -->
+              <line x1="220" y1="165" x2="355" y2="165" stroke="#16a34a" stroke-width="6" stroke-dasharray="10 8" stroke-linecap="round"/>
+              <polygon points="355,152 380,165 355,178" fill="#16a34a"/>
+              <text x="295" y="145" text-anchor="middle" font-size="18" font-weight="700" fill="#15803d">checks every 5m</text>
+
+              <!-- Locker #1 -->
+              <rect x="410" y="65" width="240" height="190" rx="24" fill="#fef3c7" stroke="#182c34" stroke-width="4"/>
+              <path d="M495 65 V42 A35 35 0 0 1 565 42 V65" fill="none" stroke="#182c34" stroke-width="8" stroke-linecap="round"/>
+              <text x="530" y="112" text-anchor="middle" font-size="20" font-weight="800" fill="#182c34">Keychain Box #1</text>
+
+              <!-- VIP pass inside -->
+              <rect x="445" y="130" width="170" height="54" rx="12" fill="#ffffff" stroke="#182c34" stroke-width="3"/>
+              <text x="530" y="164" text-anchor="middle" font-size="19" font-weight="800" fill="#0f766e">VIP Pass #1</text>
+
+              <!-- Green Always Allow sticker -->
+              <g transform="rotate(-7 625 215)">
+                <rect x="535" y="192" width="188" height="52" rx="12" fill="#22c55e" stroke="#182c34" stroke-width="3.5"/>
+                <text x="629" y="224" text-anchor="middle" font-size="18" font-weight="800" fill="#ffffff">✓ Always Allow</text>
+              </g>
+            </svg>`,
+        },
+        {
+          label: "2. Quiet Hours",
+          tone: "ok",
+          title: "For 8+ hours, zero popups!",
+          desc: "Between 16:52 and 01:20, Metrix.Bar checked about 100 times. macOS saw the green sticker every time and stayed completely quiet.",
+          svg: `
+            <svg viewBox="0 0 800 320" role="img" aria-label="8.5 quiet hours with zero password popups">
+              <!-- Clock -->
+              <circle cx="155" cy="155" r="82" fill="#e0f2fe" stroke="#182c34" stroke-width="4"/>
+              <line x1="155" y1="155" x2="155" y2="100" stroke="#182c34" stroke-width="6" stroke-linecap="round"/>
+              <line x1="155" y1="155" x2="205" y2="155" stroke="#0284c7" stroke-width="6" stroke-linecap="round"/>
+              <circle cx="155" cy="155" r="7" fill="#182c34"/>
+              <text x="155" y="272" text-anchor="middle" font-size="22" font-weight="800" fill="#182c34">8.5 hours</text>
+
+              <!-- Checkmarks row -->
+              <g font-size="20" font-weight="800">
+                <rect x="290" y="75" width="455" height="160" rx="24" fill="#dcfce7" stroke="#182c34" stroke-width="4"/>
+                <text x="517" y="132" text-anchor="middle" font-size="30" fill="#15803d">✓  ✓  ✓  ✓  ✓  ✓</text>
+                <text x="517" y="176" text-anchor="middle" font-size="23" fill="#182c34">Zero password popups</text>
+                <text x="517" y="208" text-anchor="middle" font-size="17" font-weight="600" fill="#166534">PR #1 worked the whole time</text>
+              </g>
+            </svg>`,
+        },
+        {
+          label: "3. The Swap",
+          tone: "warn",
+          title: "Every ~8 hours, Claude Code swaps the whole box.",
+          desc: "At 16:47 and 01:20, Pass #1 got old. Claude Code threw away Box #1 (with your green sticker on it!) and made a brand-new Box #2.",
+          svg: `
+            <svg viewBox="0 0 800 320" role="img" aria-label="Claude Code replaces Box 1 with a brand new Box 2 without the green sticker">
+              <!-- Old box faded -->
+              <g opacity="0.45">
+                <rect x="55" y="95" width="185" height="145" rx="20" fill="#fef3c7" stroke="#182c34" stroke-width="3.5" stroke-dasharray="8 6"/>
+                <text x="147" y="145" text-anchor="middle" font-size="19" font-weight="800" fill="#182c34">Old Box #1</text>
+                <rect x="85" y="168" width="125" height="36" rx="10" fill="#22c55e" stroke="#182c34" stroke-width="2.5"/>
+                <text x="147" y="192" text-anchor="middle" font-size="15" font-weight="800" fill="#ffffff">✓ sticker lost</text>
+              </g>
+
+              <!-- Swap arrow -->
+              <path d="M265 165 H440" stroke="#ea580c" stroke-width="7" stroke-linecap="round"/>
+              <polygon points="440,150 470,165 440,180" fill="#ea580c"/>
+              <rect x="278" y="88" width="175" height="54" rx="14" fill="#ffedd5" stroke="#ea580c" stroke-width="3"/>
+              <text x="365" y="114" text-anchor="middle" font-size="17" font-weight="800" fill="#9a3412">Claude Code</text>
+              <text x="365" y="133" text-anchor="middle" font-size="14" font-weight="700" fill="#c2410c">01:20:59 refresh</text>
+
+              <!-- Brand new Box #2 -->
+              <rect x="495" y="65" width="245" height="190" rx="24" fill="#fde68a" stroke="#182c34" stroke-width="4"/>
+              <path d="M582 65 V42 A35 35 0 0 1 652 42 V65" fill="none" stroke="#182c34" stroke-width="8" stroke-linecap="round"/>
+              <text x="617" y="112" text-anchor="middle" font-size="20" font-weight="800" fill="#182c34">New Box #2</text>
+              <rect x="532" y="130" width="170" height="54" rx="12" fill="#ffffff" stroke="#182c34" stroke-width="3"/>
+              <text x="617" y="164" text-anchor="middle" font-size="19" font-weight="800" fill="#b45309">Fresh Pass #2</text>
+              <text x="617" y="222" text-anchor="middle" font-size="18" font-weight="800" fill="#dc2626">No sticker here!</text>
+            </svg>`,
+        },
+        {
+          label: "4. The Popup",
+          tone: "warn",
+          title: "5 minutes later, macOS asks: “Who is this?”",
+          desc: "At 01:25, Metrix.Bar knocks on Box #2. Because the green sticker is gone, macOS pops up the password dialog again.",
+          svg: `
+            <svg viewBox="0 0 800 320" role="img" aria-label="macOS shows a password popup when Metrix.Bar knocks on New Box 2">
+              <!-- Metrix.Bar -->
+              <rect x="45" y="110" width="145" height="115" rx="22" fill="#dbeafe" stroke="#182c34" stroke-width="4"/>
+              <circle cx="93" cy="158" r="7" fill="#182c34"/><circle cx="141" cy="158" r="7" fill="#182c34"/>
+              <circle cx="117" cy="186" r="7" fill="none" stroke="#182c34" stroke-width="3.5"/>
+              <text x="117" y="255" text-anchor="middle" font-size="21" font-weight="800" fill="#182c34">Metrix.Bar</text>
+
+              <!-- Knock -->
+              <line x1="205" y1="168" x2="290" y2="168" stroke="#182c34" stroke-width="5" stroke-linecap="round"/>
+              <polygon points="290,156 312,168 290,180" fill="#182c34"/>
+              <text x="255" y="148" text-anchor="middle" font-size="17" font-weight="800" fill="#182c34">01:25</text>
+
+              <!-- macOS Popup -->
+              <rect x="330" y="52" width="420" height="218" rx="22" fill="#ffffff" stroke="#dc2626" stroke-width="4.5"/>
+              <rect x="330" y="52" width="420" height="44" rx="18" fill="#fee2e2"/>
+              <text x="540" y="81" text-anchor="middle" font-size="19" font-weight="800" fill="#991b1b">macOS Keychain Guard</text>
+              <text x="540" y="138" text-anchor="middle" font-size="22" font-weight="800" fill="#182c34">“Enter your password!”</text>
+              <text x="540" y="172" text-anchor="middle" font-size="16" font-weight="600" fill="#4b5e66">Box #2 has no sticker yet.</text>
+              <rect x="390" y="196" width="135" height="44" rx="12" fill="#f3f4f6" stroke="#182c34" stroke-width="3"/>
+              <text x="457" y="224" text-anchor="middle" font-size="16" font-weight="800" fill="#182c34">Allow</text>
+              <rect x="545" y="196" width="155" height="44" rx="12" fill="#22c55e" stroke="#182c34" stroke-width="3"/>
+              <text x="622" y="224" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff">Always Allow</text>
+            </svg>`,
+        },
+        {
+          label: "5. Zero Popups",
+          tone: "calm",
+          title: "How your fork avoids the locker completely.",
+          desc: "In Status-Line Mode, Claude Code leaves a plain score note on a shelf. Metrix.Bar reads the note and never touches Keychain at all.",
+          svg: `
+            <svg viewBox="0 0 800 320" role="img" aria-label="Status-line mode reads a plain file instead of Keychain so there are zero popups">
+              <!-- Claude Code -->
+              <rect x="45" y="95" width="160" height="125" rx="22" fill="#ffedd5" stroke="#182c34" stroke-width="4"/>
+              <text x="125" y="150" text-anchor="middle" font-size="21" font-weight="800" fill="#9a3412">Claude Code</text>
+              <text x="125" y="182" text-anchor="middle" font-size="16" font-weight="700" fill="#c2410c">writes score</text>
+
+              <!-- Arrow 1 -->
+              <line x1="220" y1="158" x2="295" y2="158" stroke="#2563eb" stroke-width="6" stroke-linecap="round"/>
+              <polygon points="295,146 318,158 295,170" fill="#2563eb"/>
+
+              <!-- Score note -->
+              <rect x="330" y="75" width="175" height="165" rx="18" fill="#fef9c3" stroke="#182c34" stroke-width="4"/>
+              <text x="417" y="118" text-anchor="middle" font-size="20" font-weight="800" fill="#182c34">Score Note</text>
+              <text x="417" y="156" text-anchor="middle" font-size="24" font-weight="800" fill="#0f766e">5h: 12%</text>
+              <text x="417" y="190" text-anchor="middle" font-size="24" font-weight="800" fill="#0f766e">7d: 57%</text>
+              <text x="417" y="222" text-anchor="middle" font-size="14" font-weight="700" fill="#4b5e66">rate-limits.json</text>
+
+              <!-- Arrow 2 -->
+              <line x1="520" y1="158" x2="590" y2="158" stroke="#16a34a" stroke-width="6" stroke-linecap="round"/>
+              <polygon points="590,146 613,158 590,170" fill="#16a34a"/>
+
+              <!-- Metrix.Bar happy -->
+              <rect x="625" y="95" width="135" height="125" rx="22" fill="#dbeafe" stroke="#182c34" stroke-width="4"/>
+              <text x="692" y="150" text-anchor="middle" font-size="20" font-weight="800" fill="#182c34">Metrix.Bar</text>
+              <text x="692" y="182" text-anchor="middle" font-size="16" font-weight="800" fill="#15803d">0 popups!</text>
+            </svg>`,
+        },
+      ];
+
+      let idx = 0;
+      const stage = document.getElementById("stage");
+      const caption = document.getElementById("caption");
+      const title = document.getElementById("title");
+      const desc = document.getElementById("desc");
+      const nav = document.getElementById("nav");
+
+      function render(i) {
+        idx = (i + steps.length) % steps.length;
+        const s = steps[idx];
+        stage.innerHTML = s.svg;
+        title.textContent = s.title;
+        desc.textContent = s.desc;
+        caption.className =
+          "caption" + (s.tone === "warn" ? " warn" : s.tone === "calm" ? " calm" : "");
+        [...nav.children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === idx)));
+      }
+
+      steps.forEach((s, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = s.label;
+        b.addEventListener("click", () => render(i));
+        nav.appendChild(b);
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") render(idx + 1);
+        if (e.key === "ArrowLeft") render(idx - 1);
+      });
+
+      render(0);
+    </script>
+  </body>
+</html>
