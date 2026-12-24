@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
 import { loadProvider } from "../src/api.ts";
-import { host, requestURL } from "./helpers.ts";
+import { host, requestURL, type FetchInput } from "./helpers.ts";
 
 host();
 
@@ -609,4 +609,49 @@ test("localizes built-in provider errors in English with no Chinese text and red
   const empty = await loadProvider("claude", {}, "en");
   assert.equal(empty.status, "error");
   assert.doesNotMatch(empty.error ?? "", CJK);
+});
+
+test("uses the real HTTP status instead of matching status or missing-file text in error bodies", async () => {
+  const requests: string[] = [];
+  const respond = (body: string | null, status: number) =>
+    vi.stubGlobal("fetch", async (url: FetchInput) => {
+      requests.push(requestURL(url));
+      return new Response(body, { status });
+    });
+  Object.assign($metrix, {
+    platform: "darwin",
+    userName: "alice",
+    secret: () => "",
+    caniuse: async () => true,
+    readFile: async () => oauth("body-status-claude", Date.now() + 3_600_000),
+    readCredential: async () => {
+      throw new Error("not found");
+    },
+  });
+  respond("upstream HTTP 401 gateway error: resource not found", 500);
+  const claude = await loadProvider("claude", {}, "en");
+  assert.equal(claude.status, "error");
+  assert.match(claude.error ?? "", /^HTTP 500/);
+  assert.deepEqual(requests, ["https://api.anthropic.com/api/oauth/usage"]);
+
+  requests.length = 0;
+  Object.assign($metrix, {
+    readFile: async () =>
+      JSON.stringify({
+        tokens: { access_token: "body-status-codex", refresh_token: "body-status-refresh" },
+      }),
+  });
+  respond("upstream HTTP 401 and HTTP 403 not found", 500);
+  const codex = await loadProvider("codex", {}, "en");
+  assert.equal(codex.status, "error");
+  assert.match(codex.error ?? "", /^HTTP 500/);
+  assert.doesNotMatch(codex.error ?? "", /session expired/i);
+  assert.deepEqual(requests, ["https://chatgpt.com/backend-api/wham/usage"]);
+
+  requests.length = 0;
+  respond(null, 403);
+  const refused = await loadProvider("codex", {}, "en");
+  assert.equal(refused.status, "error");
+  assert.match(refused.error ?? "", /session expired/i);
+  assert.deepEqual(requests, ["https://chatgpt.com/backend-api/wham/usage"]);
 });
