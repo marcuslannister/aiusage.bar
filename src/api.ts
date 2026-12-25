@@ -210,7 +210,14 @@ async function requestJSON(
       `HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`,
     );
   }
-  return (await response.json()) as Record<string, unknown>;
+  try {
+    return (await response.json()) as Record<string, unknown>;
+  } catch {
+    throw new HttpError(
+      response.status,
+      t(lang, "服务返回了无效的 JSON", "The server returned invalid JSON"),
+    );
+  }
 }
 
 function providerError(
@@ -220,7 +227,7 @@ function providerError(
   secrets: readonly string[] = [],
 ): ProviderUsage {
   const message = sanitizeErrorText(errorText(error), secrets);
-  // An HTTP error body can say "not found", so only a local error can mean missing credentials.
+  // A response can contain the same text as a missing-file error.
   const missing =
     httpStatus(error) === undefined &&
     /ENOENT|空文件|empty file|not found|no such file|does not exist|cannot find the (file|path)|尚未登录|not signed in|未配置凭据|credentials not configured/i.test(

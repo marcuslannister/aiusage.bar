@@ -655,3 +655,18 @@ test("uses the real HTTP status instead of matching status or missing-file text 
   assert.match(refused.error ?? "", /session expired/i);
   assert.deepEqual(requests, ["https://chatgpt.com/backend-api/wham/usage"]);
 });
+
+test("reports malformed usage responses in the dashboard language", async () => {
+  $metrix.readFile = async () =>
+    JSON.stringify({ tokens: { access_token: "malformed-response-codex" } });
+  vi.stubGlobal("fetch", async () => new Response("not found", { status: 200 }));
+
+  for (const [lang, message] of [
+    ["en", "The server returned invalid JSON"],
+    ["zh", "服务返回了无效的 JSON"],
+  ] as const) {
+    const usage = await loadProvider("codex", {}, lang);
+    assert.equal(usage.status, "error");
+    assert.equal(usage.error, message);
+  }
+});

@@ -1502,7 +1502,11 @@ async function requestJSON(url, init, lang, rateLimitMessage, secrets = []) {
 		const snippet = body ? sanitizeErrorText(body, secrets).slice(0, 120) : "";
 		throw new HttpError(response.status, `HTTP ${response.status}${snippet ? t(lang, `：${snippet}`, `: ${snippet}`) : ""}`);
 	}
-	return await response.json();
+	try {
+		return await response.json();
+	} catch {
+		throw new HttpError(response.status, t(lang, "服务返回了无效的 JSON", "The server returned invalid JSON"));
+	}
 }
 function providerError(id, error, lang, secrets = []) {
 	const message = sanitizeErrorText(errorText(error), secrets);
